@@ -1,10 +1,14 @@
-# Pixel Weather Clock
+<img width="320" height="326" alt="Recording 2026-12-24 214224" src="https://github.com/user-attachments/assets/ed6299e8-e6f9-4299-a44b-840c825c6a54" /># Pixel Weather Clock
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Latest Release](https://img.shields.io/github/v/release/S2Sofficial/PixelClock?label=Latest%20Release)](https://github.com/S2Sofficial/PixelClock/releases/latest)
 [![Platform](https://img.shields.io/badge/Platform-Windows%2010%2F11%20%7C%20Chrome%20%7C%20Brave-teal)](https://github.com/S2Sofficial/PixelClock/releases/latest)
 
-A minimal, local-first, offline-capable real-time clock and animated pixel weather widget powered by [chatcn Pixel Weather](https://chatcn.dev/docs/components/pixel-weather.md).
+A minimal, local-first, offline-capable real-time clock and animated pixel weather widget powered by [chatcn Pixel Weather](https://chatcn.dev/docs/components/pixel-weather).
+
+<img width="351" height="337" alt="image" src="https://github.com/user-attachments/assets/93b57204-264e-4ae2-bb49-ee0eea3e7b50" />
+
+<img width="320" height="326" alt="gif" src="https://github.com/user-attachments/assets/4f64c3ae-ff1d-4e71-a849-17b7935e1df4" />
 
 ---
 
@@ -71,6 +75,10 @@ A minimal, local-first, offline-capable real-time clock and animated pixel weath
 - **Realistic Weather & Thermal Palettes:** Setting temperature `≤ 0°C` automatically switches to **Snow** until manually overridden; higher intensity increases wind speed, fall speed, and drifting mist across snow, rain, storm, and fog; hot days (`40–45°C`) shift daytime palettes warmer/redder.
 - **Dark / Light Theme Sync:** Settings follows your Windows/browser appearance (**Auto**, **Dark**, or **Light**).
 - **Wipe Data Anytime:** Open **Settings → Display → Reset & wipe data** to erase all local settings and cached forecasts.
+
+<img width="406" height="556" alt="image" src="https://github.com/user-attachments/assets/d590882a-aeae-4e83-8f88-c8dff5a4e8f6" />
+<img width="409" height="556" alt="image" src="https://github.com/user-attachments/assets/78f2e0cb-c1f9-444d-88b5-588b6faa13d0" />
+<img width="405" height="553" alt="image" src="https://github.com/user-attachments/assets/12a18e2a-1472-4f90-bbf3-cbba5ad42c33" />
 
 ---
 
