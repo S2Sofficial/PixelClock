@@ -212,31 +212,35 @@ fn reset_widget_position_internal(app: &AppHandle) {
     write_settings_patch(app, serde_json::json!({ "savedDesktopBounds": null }));
 }
 
-fn open_settings_window_internal(app: &AppHandle) {
+fn open_settings_window_internal(app: &AppHandle) -> Result<(), String> {
     if let Some(existing) = app.get_webview_window("settings") {
         let _ = existing.show();
         let _ = existing.unminimize();
         let _ = existing.set_focus();
-        return;
+        return Ok(());
     }
 
-    if let Ok(builder) = WebviewWindowBuilder::new(
+    let win = WebviewWindowBuilder::new(
         app,
         "settings",
         WebviewUrl::App("index.html?mode=settings".into()),
     )
     .title("Pixel Weather Settings")
-    .inner_size(392.0, 540.0)
+    .inner_size(412.0, 566.0)
     .decorations(false)
     .transparent(true)
-    .shadow(true)
+    .shadow(false)
     .resizable(false)
     .skip_taskbar(false)
+    .always_on_top(true)
+    .visible(true)
     .center()
     .build()
-    {
-        let _ = builder.set_focus();
-    }
+    .map_err(|e| format!("Failed to create settings window: {e}"))?;
+
+    let _ = win.show();
+    let _ = win.set_focus();
+    Ok(())
 }
 
 fn toggle_main_visibility(app: &AppHandle) {
@@ -278,8 +282,8 @@ fn save_desktop_bounds(app: AppHandle) -> Option<DesktopBounds> {
 }
 
 #[tauri::command]
-fn open_settings_window(app: AppHandle) {
-    open_settings_window_internal(&app);
+async fn open_settings_window(app: AppHandle) -> Result<(), String> {
+    open_settings_window_internal(&app)
 }
 
 #[tauri::command]
@@ -423,7 +427,12 @@ fn handle_menu_action(app: &AppHandle, id: &str) {
             let _ = sync_desktop_autostart(app.clone(), next);
             write_settings_patch(app, serde_json::json!({ "autoStart": next }));
         }
-        "tray_settings" | "ctx_settings" => open_settings_window_internal(app),
+        "tray_settings" | "ctx_settings" => {
+            let handle = app.clone();
+            tauri::async_runtime::spawn(async move {
+                let _ = open_settings_window_internal(&handle);
+            });
+        }
         "tray_reset" | "ctx_reset" => reset_widget_position_internal(app),
         "ctx_hide" => {
             if let Some(win) = app.get_webview_window("main") {

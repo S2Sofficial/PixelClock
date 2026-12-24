@@ -1,3 +1,4 @@
+import { getCurrentWindow } from "@tauri-apps/api/window"
 import { isTauriRuntime } from "./platform"
 import { normalizeBounds, type WindowBounds } from "./settings"
 
@@ -14,7 +15,14 @@ export function getViewMode(): ViewMode {
   if (mode === "widget") return "widget"
   if (mode === "desktop") return "desktop"
   if (mode === "settings") return "settings"
-  if (isTauriRuntime()) return "desktop"
+  if (isTauriRuntime()) {
+    try {
+      if (getCurrentWindow().label === "settings") return "settings"
+    } catch {
+      // Fallback to desktop mode.
+    }
+    return "desktop"
+  }
   return "popup"
 }
 

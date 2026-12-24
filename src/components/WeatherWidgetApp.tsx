@@ -640,7 +640,9 @@ export function WeatherWidgetApp() {
 
   const handleOpenSettings = React.useCallback(() => {
     if (isDesktopWidget && isTauriRuntime()) {
-      void desktopOpenSettingsWindow()
+      void desktopOpenSettingsWindow().catch(() => {
+        setSettingsOpen(true)
+      })
       return
     }
     setSettingsOpen(true)
@@ -727,7 +729,7 @@ export function WeatherWidgetApp() {
       )
     }
     return (
-      <div className="h-full w-full bg-transparent p-2">
+      <div className="h-full w-full bg-transparent p-3">
         <SettingsDrawer
           settings={settings}
           cachedForecast={cachedForecast}

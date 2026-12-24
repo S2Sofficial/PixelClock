@@ -386,12 +386,12 @@ export function SettingsDrawer({
   return (
     <div
       className={cn(
-        "flex flex-col bg-chatcn-card/98 text-chatcn-fg backdrop-blur-md",
+        "flex flex-col text-chatcn-fg",
         standalone
-          ? "h-full w-full overflow-hidden rounded-2xl border border-chatcn-border shadow-chatcn-xl"
+          ? "h-full w-full overflow-hidden rounded-2xl border border-chatcn-border bg-chatcn-card shadow-chatcn-md"
           : viewMode === "widget"
-            ? "fixed inset-[18px] z-50 overflow-hidden rounded-[20px] shadow-chatcn-lg"
-            : "fixed inset-0 z-50",
+            ? "fixed inset-[18px] z-50 overflow-hidden rounded-[20px] bg-chatcn-card/98 shadow-chatcn-lg backdrop-blur-md"
+            : "fixed inset-0 z-50 bg-chatcn-card/98 backdrop-blur-md",
       )}
       style={{
         fontFamily: '"Hedvig Letters Sans", var(--font-sans, ui-sans-serif), sans-serif',
