@@ -1,4 +1,4 @@
-<img width="320" height="326" alt="Recording 2026-12-24 214224" src="https://github.com/user-attachments/assets/ed6299e8-e6f9-4299-a44b-840c825c6a54" /># Pixel Weather Clock
+# Pixel Weather Clock
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Latest Release](https://img.shields.io/github/v/release/S2Sofficial/PixelClock?label=Latest%20Release)](https://github.com/S2Sofficial/PixelClock/releases/latest)
