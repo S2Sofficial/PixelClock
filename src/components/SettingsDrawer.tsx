@@ -2,6 +2,7 @@ import * as React from "react"
 import {
   Check,
   Clock3,
+  Download,
   EyeOff,
   LocateFixed,
   MapPin,
@@ -17,6 +18,8 @@ import {
 import { Button } from "@/components/ui/chatcn/button"
 import type { OfflineCity } from "@/lib/cities"
 import {
+  desktopCheckForUpdate,
+  desktopGetAppVersion,
   desktopHideToTray,
   desktopResetPosition,
   desktopSetAlwaysOnTop,
@@ -25,6 +28,7 @@ import {
   desktopSetLockPosition,
   desktopStartDragging,
   desktopSyncAutostart,
+  type DesktopUpdateHandle,
 } from "@/lib/platform"
 import {
   DEFAULT_SETTINGS,
@@ -193,6 +197,13 @@ export function SettingsDrawer({
   const [onlineResults, setOnlineResults] = React.useState<OfflineCity[]>([])
   const [searchingOnline, setSearchingOnline] = React.useState(false)
   const [wipeConfirm, setWipeConfirm] = React.useState(false)
+  const [appVersion, setAppVersion] = React.useState("1.1.0")
+  const [updateState, setUpdateState] = React.useState<
+    "idle" | "checking" | "up-to-date" | "available" | "installing" | "error"
+  >("idle")
+  const [updateMessage, setUpdateMessage] = React.useState<string | null>(null)
+  const [updateProgress, setUpdateProgress] = React.useState<number | null>(null)
+  const pendingUpdateRef = React.useRef<DesktopUpdateHandle | null>(null)
   const [boundsDraft, setBoundsDraft] = React.useState({
     left: settings.savedBounds?.left ?? 100,
     top: settings.savedBounds?.top ?? 100,
@@ -210,6 +221,63 @@ export function SettingsDrawer({
       height: settings.savedBounds.height,
     })
   }, [settings.savedBounds])
+
+  React.useEffect(() => {
+    if (!isDesktop) return
+    void desktopGetAppVersion().then(setAppVersion)
+    return () => {
+      void pendingUpdateRef.current?.close()
+      pendingUpdateRef.current = null
+    }
+  }, [isDesktop])
+
+  const handleCheckUpdates = async () => {
+    if (!isOnline) {
+      setUpdateState("error")
+      setUpdateMessage("You appear to be offline.")
+      return
+    }
+    setUpdateState("checking")
+    setUpdateMessage("Checking GitHub Releases…")
+    setUpdateProgress(null)
+    await pendingUpdateRef.current?.close()
+    pendingUpdateRef.current = null
+    try {
+      const found = await desktopCheckForUpdate()
+      if (!found) {
+        setUpdateState("up-to-date")
+        setUpdateMessage(`You're on the latest version (v${appVersion}).`)
+        return
+      }
+      pendingUpdateRef.current = found
+      setUpdateState("available")
+      setUpdateMessage(`Update v${found.version} is available.`)
+    } catch (err) {
+      setUpdateState("error")
+      setUpdateMessage(
+        err instanceof Error ? err.message : "Could not check for updates right now.",
+      )
+    }
+  }
+
+  const handleDownloadAndInstallUpdate = async () => {
+    const pending = pendingUpdateRef.current
+    if (!pending) return
+    setUpdateState("installing")
+    setUpdateProgress(0)
+    setUpdateMessage(`Downloading v${pending.version}…`)
+    try {
+      await pending.install((pct) => {
+        setUpdateProgress(pct)
+        if (pct === 100) {
+          setUpdateMessage("Installing and restarting…")
+        }
+      })
+    } catch (err) {
+      setUpdateState("error")
+      setUpdateMessage(err instanceof Error ? err.message : "Failed to install update.")
+    }
+  }
 
   const offlineMatches = React.useMemo(() => filterOfflineCities(cityQuery, 6), [cityQuery])
   const cityList = onlineResults.length > 0 ? onlineResults : offlineMatches
@@ -1033,6 +1101,69 @@ export function SettingsDrawer({
               checked={settings.followCurrentTime}
               onChange={(checked) => onUpdate({ followCurrentTime: checked })}
             />
+
+            {isDesktop ? (
+              <div className="space-y-2 rounded-chatcn-lg border border-chatcn-border bg-chatcn-inset p-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <div>
+                    <div className="chatcn-text-12 font-medium text-chatcn-fg">
+                      App Updates (v{appVersion})
+                    </div>
+                    <div className="chatcn-text-12 text-chatcn-fg-subtle">
+                      Manual only—never checks in the background.
+                    </div>
+                  </div>
+                  <Button
+                    size="xs"
+                    variant="outline"
+                    disabled={updateState === "checking" || updateState === "installing"}
+                    onClick={() => void handleCheckUpdates()}
+                  >
+                    <RefreshCw className={cn(updateState === "checking" && "chatcn-spin")} />
+                    {updateState === "checking" ? "Checking…" : "Check for updates"}
+                  </Button>
+                </div>
+
+                {updateMessage ? (
+                  <div
+                    className={cn(
+                      "chatcn-text-12",
+                      updateState === "error" ? "text-chatcn-red" : "text-chatcn-fg-muted",
+                    )}
+                  >
+                    {updateMessage}
+                  </div>
+                ) : null}
+
+                {updateState === "available" && pendingUpdateRef.current ? (
+                  <div className="space-y-2 pt-0.5">
+                    {pendingUpdateRef.current.notes ? (
+                      <div className="max-h-16 overflow-y-auto rounded-chatcn-sm bg-chatcn-card px-2 py-1 chatcn-text-12 text-chatcn-fg-subtle">
+                        {pendingUpdateRef.current.notes}
+                      </div>
+                    ) : null}
+                    <Button
+                      size="sm"
+                      variant="solid"
+                      onClick={() => void handleDownloadAndInstallUpdate()}
+                      className="w-full"
+                    >
+                      <Download />
+                      Download & install update (v{pendingUpdateRef.current.version})
+                    </Button>
+                  </div>
+                ) : null}
+
+                {updateState === "installing" ? (
+                  <div className="h-1.5 w-full overflow-hidden rounded-full bg-chatcn-fill-hover">
+                    <div
+                      className="h-full bg-chatcn-primary transition-all duration-150"
+                      style={{ width: `${updateProgress ?? 30}%` }}
+                    />
+                  </div>
+                ) : null}
+              </div>
+            ) : null}
 
             <div className="space-y-2 border-t border-chatcn-border pt-2">
               <div className="flex flex-wrap gap-1.5">

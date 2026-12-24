@@ -1,0 +1,64 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+jobs:
+  release-windows-and-extension:
+    permissions:
+      contents: write
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Setup Rust stable
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Rust cache
+        uses: swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build Chrome & Brave extension zip
+        shell: pwsh
+        run: |
+          npm run build:ext
+          $ver = (Get-Content -Raw package.json | ConvertFrom-Json).version
+          Compress-Archive -Path dist-ext/* -DestinationPath "PixelWeatherClock-extension-v$ver.zip" -Force
+
+      - name: Build & sign Tauri Windows installer
+        uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        with:
+          tagName: v__VERSION__
+          releaseName: "Pixel Weather Clock v__VERSION__"
+          releaseBody: "Windows NSIS desktop widget (signed for in-app updates) and unpacked Chrome/Brave extension zip."
+          draft: false
+          prerelease: false
+          includeUpdaterJson: true
+
+      - name: Attach extension zip to release
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $ver = (Get-Content -Raw package.json | ConvertFrom-Json).version
+          gh release upload "$($env:GITHUB_REF_NAME)" "PixelWeatherClock-extension-v$ver.zip" --clobber

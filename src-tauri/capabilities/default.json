@@ -5,6 +5,7 @@
   "windows": ["main", "settings"],
   "permissions": [
     "core:default",
+    "core:app:default",
     "core:window:default",
     "core:window:allow-start-dragging",
     "core:window:allow-set-always-on-top",
@@ -21,6 +22,8 @@
     "core:menu:default",
     "store:default",
     "autostart:default",
-    "global-shortcut:default"
+    "global-shortcut:default",
+    "updater:default",
+    "process:allow-restart"
   ]
 }

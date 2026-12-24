@@ -46,6 +46,19 @@ To uninstall completely:
 ### Privacy & Complete Uninstall
 - **Zero telemetry:** No analytics, crash reporting, auto-updater pings, or remote fonts.
 - **Zero-network default:** Starts offline with **Provide location** turned **Off**. Location/Open-Meteo requests only happen if you explicitly enable location + live forecast or search a city online.
+- **Manual-only in-app updates (no background checks):**
+  - Open **Settings → Display → App Updates** and click **Check for updates**.
+  - If a newer signed release is found on [`S2Sofficial/PixelClock`](https://github.com/S2Sofficial/PixelClock), click **Download & install update**. It verifies the cryptographic signature, replaces the installed app in place (preserving `%APPDATA%` settings), and relaunches automatically.
+  - Nothing ever checks GitHub automatically on startup or in the background.
+
+### Publishing Signed Updates (Maintainer Guide)
+1. Copy the generated private key contents from `C:\Users\00swa\.tauri\pixelclock.key` into your GitHub repository secret **`TAURI_SIGNING_PRIVATE_KEY`** (and **`TAURI_SIGNING_PRIVATE_KEY_PASSWORD`** as empty or your passphrase) in **Settings → Secrets and variables → Actions** on `S2Sofficial/PixelClock`.
+2. Bump the version in `package.json`, `src-tauri/tauri.conf.json`, and `src-tauri/Cargo.toml`, commit, and push a tag:
+   ```bash
+   git tag v1.2.0
+   git push origin main --tags
+   ```
+   The [release workflow](file:///n:/AntiGRAVITY/minimalClock/.github/workflows/release.yml) builds, signs, and publishes `latest.json`, the NSIS installer, and the extension zip automatically.
 - **Readable local data paths (exact):**
   - Settings & forecast cache: `%APPDATA%\dev.minimalclock.pixelweather\` (`settings.json`, `forecast.json`)
   - WebView2 runtime cache: `%LOCALAPPDATA%\dev.minimalclock.pixelweather\`

@@ -1,10 +1,67 @@
+import { getVersion } from "@tauri-apps/api/app"
 import { invoke } from "@tauri-apps/api/core"
 import { emit, listen } from "@tauri-apps/api/event"
 import { getCurrentWindow, PhysicalSize } from "@tauri-apps/api/window"
+import { relaunch } from "@tauri-apps/plugin-process"
 import { LazyStore } from "@tauri-apps/plugin-store"
+import { check, type Update } from "@tauri-apps/plugin-updater"
 
 export function isTauriRuntime(): boolean {
   return typeof window !== "undefined" && "__TAURI_INTERNALS__" in window
+}
+
+export interface DesktopUpdateHandle {
+  version: string
+  currentVersion: string
+  notes?: string
+  install: (onProgress: (percent: number | null) => void) => Promise<void>
+  close: () => Promise<void>
+}
+
+export async function desktopGetAppVersion(): Promise<string> {
+  if (!isTauriRuntime()) return "1.1.0"
+  try {
+    return await getVersion()
+  } catch {
+    return "1.1.0"
+  }
+}
+
+export async function desktopCheckForUpdate(): Promise<DesktopUpdateHandle | null> {
+  if (!isTauriRuntime()) return null
+  const update: Update | null = await check({ timeout: 15000 })
+  if (!update) return null
+  return {
+    version: update.version,
+    currentVersion: update.currentVersion,
+    notes: update.body,
+    async install(onProgress) {
+      let downloaded = 0
+      let total = 0
+      await update.downloadAndInstall(
+        (event) => {
+          if (event.event === "Started") {
+            total = event.data.contentLength ?? 0
+            onProgress(total > 0 ? 0 : null)
+          } else if (event.event === "Progress") {
+            downloaded += event.data.chunkLength
+            if (total > 0) {
+              onProgress(Math.min(100, Math.round((downloaded / total) * 100)))
+            }
+          } else if (event.event === "Finished") {
+            onProgress(100)
+          }
+        },
+        { restartAfterInstall: true },
+      )
+      await relaunch().catch(() => {
+        // On Windows NSIS installs, downloadAndInstall exits & restarts automatically.
+      })
+    },
+    async close() {
+      await update.close().catch(() => {})
+    },
+  }
 }
 
 const settingsStore = isTauriRuntime() ? new LazyStore("settings.json") : null
