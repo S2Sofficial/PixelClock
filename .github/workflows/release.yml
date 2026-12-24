@@ -50,7 +50,7 @@ jobs:
           tagName: v__VERSION__
           releaseName: "Pixel Weather Clock v__VERSION__"
           releaseBody: "Windows NSIS desktop widget (signed for in-app updates) and unpacked Chrome/Brave extension zip."
-          draft: false
+          releaseDraft: false
           prerelease: false
           includeUpdaterJson: true
 
