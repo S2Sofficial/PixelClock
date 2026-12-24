@@ -2,6 +2,7 @@ import * as React from "react"
 import {
   Check,
   Clock3,
+  EyeOff,
   LocateFixed,
   MapPin,
   Pin,
@@ -9,11 +10,22 @@ import {
   RotateCcw,
   Search,
   SlidersHorizontal,
+  Trash2,
   WifiOff,
   X,
 } from "lucide-react"
 import { Button } from "@/components/ui/chatcn/button"
 import type { OfflineCity } from "@/lib/cities"
+import {
+  desktopHideToTray,
+  desktopResetPosition,
+  desktopSetAlwaysOnTop,
+  desktopSetAspectSize,
+  desktopSetClickThrough,
+  desktopSetLockPosition,
+  desktopStartDragging,
+  desktopSyncAutostart,
+} from "@/lib/platform"
 import {
   DEFAULT_SETTINGS,
   DEFAULT_WINDOW_SIZE,
@@ -129,6 +141,7 @@ interface SettingsDrawerProps {
   settings: AppSettings
   cachedForecast: CachedForecast | null
   viewMode: ViewMode
+  standalone?: boolean
   isPipOpen: boolean
   isPipSupported: boolean
   isOnline: boolean
@@ -145,6 +158,7 @@ interface SettingsDrawerProps {
   onApplyBounds: (bounds: WindowBounds) => Promise<boolean>
   onResetBounds: () => Promise<void>
   onResetAll: () => void
+  onWipeLocalData: () => Promise<void>
 }
 
 const INPUT_CLASS =
@@ -154,6 +168,7 @@ export function SettingsDrawer({
   settings,
   cachedForecast,
   viewMode,
+  standalone = false,
   isPipOpen,
   isPipSupported,
   isOnline,
@@ -170,11 +185,14 @@ export function SettingsDrawer({
   onApplyBounds,
   onResetBounds,
   onResetAll,
+  onWipeLocalData,
 }: SettingsDrawerProps) {
-  const [tab, setTab] = React.useState<"display" | "location" | "window">("location")
+  const isDesktop = viewMode === "desktop" || viewMode === "settings"
+  const [tab, setTab] = React.useState<"location" | "window" | "display">("location")
   const [cityQuery, setCityQuery] = React.useState("")
   const [onlineResults, setOnlineResults] = React.useState<OfflineCity[]>([])
   const [searchingOnline, setSearchingOnline] = React.useState(false)
+  const [wipeConfirm, setWipeConfirm] = React.useState(false)
   const [boundsDraft, setBoundsDraft] = React.useState({
     left: settings.savedBounds?.left ?? 100,
     top: settings.savedBounds?.top ?? 100,
@@ -368,10 +386,12 @@ export function SettingsDrawer({
   return (
     <div
       className={cn(
-        "fixed z-50 flex flex-col bg-chatcn-card/98 text-chatcn-fg backdrop-blur-md",
-        viewMode === "widget"
-          ? "inset-[18px] overflow-hidden rounded-[20px] shadow-chatcn-lg"
-          : "inset-0",
+        "flex flex-col bg-chatcn-card/98 text-chatcn-fg backdrop-blur-md",
+        standalone
+          ? "h-full w-full overflow-hidden rounded-2xl border border-chatcn-border shadow-chatcn-xl"
+          : viewMode === "widget"
+            ? "fixed inset-[18px] z-50 overflow-hidden rounded-[20px] shadow-chatcn-lg"
+            : "fixed inset-0 z-50",
       )}
       style={{
         fontFamily: '"Hedvig Letters Sans", var(--font-sans, ui-sans-serif), sans-serif',
@@ -379,10 +399,22 @@ export function SettingsDrawer({
       role="dialog"
       aria-label="Widget settings"
     >
-      <div className="flex items-center justify-between border-b border-chatcn-border px-3 py-2">
+      <div
+        onMouseDown={(e) => {
+          if (standalone && e.button === 0 && !(e.target as HTMLElement).closest("button")) {
+            void desktopStartDragging()
+          }
+        }}
+        className={cn(
+          "flex items-center justify-between border-b border-chatcn-border px-3 py-2 select-none",
+          standalone && "cursor-grab active:cursor-grabbing",
+        )}
+      >
         <div className="flex items-center gap-2">
           <SlidersHorizontal className="size-3.5 text-chatcn-fg-muted" />
-          <span className="chatcn-text-14 font-medium">Settings</span>
+          <span className="chatcn-text-14 font-medium">
+            {standalone ? "Pixel Weather Settings" : "Settings"}
+          </span>
           {!isOnline ? (
             <span className="inline-flex items-center gap-1 rounded-full bg-chatcn-fill px-1.5 py-0.5 chatcn-text-12 text-chatcn-fg-subtle">
               <WifiOff className="size-3" />
@@ -627,210 +659,311 @@ export function SettingsDrawer({
         ) : null}
 
         {tab === "window" ? (
-          <>
-            <div className="space-y-2 rounded-chatcn-lg border border-chatcn-border bg-chatcn-inset p-2.5">
+          isDesktop ? (
+            <>
               <ToggleRow
-                label="Borderless widget on pages"
-                description="Transparent rounded card & dithered shadow over browser tabs—no square box and no Brave top bar."
-                checked={settings.pageWidgetEnabled}
-                onChange={() => onTogglePageWidget()}
+                label="Always on top"
+                description="Keep the floating widget above all other Windows apps."
+                checked={settings.alwaysOnTop}
+                onChange={(checked) => {
+                  onUpdate({ alwaysOnTop: checked })
+                  void desktopSetAlwaysOnTop(checked)
+                }}
               />
-              {settings.pageWidgetEnabled ? (
-                <div className="space-y-2 border-t border-chatcn-border pt-2">
-                  <div className="flex items-center justify-between px-1">
-                    <span className="chatcn-text-12 text-chatcn-fg-subtle">Widget width</span>
-                    <span className="chatcn-text-12 tabular-nums text-chatcn-fg">
-                      {settings.pageWidgetWidth} px
-                    </span>
-                  </div>
-                  <input
-                    type="range"
-                    min={224}
-                    max={440}
-                    step={4}
-                    value={settings.pageWidgetWidth}
-                    onChange={(e) => onUpdate({ pageWidgetWidth: Number(e.target.value) })}
-                    className="w-full accent-neutral-900 dark:accent-neutral-100"
-                    aria-label="Page widget width"
-                  />
-                  <div className="flex justify-end">
-                    <Button
-                      size="xs"
-                      variant="ghost"
-                      onClick={() => onUpdate({ pageWidgetPos: null, pageWidgetWidth: 320 })}
-                    >
-                      Reset widget spot
-                    </Button>
-                  </div>
+
+              <ToggleRow
+                label="Lock position & size"
+                description="Prevent accidental moves or resizing while still scrubbing hours."
+                checked={settings.lockPosition}
+                onChange={(checked) => {
+                  onUpdate({ lockPosition: checked })
+                  void desktopSetLockPosition(checked)
+                }}
+              />
+
+              <ToggleRow
+                label="Click-through mode (Ctrl+Alt+W)"
+                description="Let mouse clicks pass through to apps underneath. Press Ctrl+Alt+W or use Tray to restore."
+                checked={settings.clickThrough}
+                onChange={(checked) => {
+                  onUpdate({ clickThrough: checked })
+                  void desktopSetClickThrough(checked)
+                }}
+              />
+
+              <ToggleRow
+                label="Auto-start on Windows login"
+                description="Adds a per-user startup entry (no admin rights needed)."
+                checked={settings.autoStart}
+                onChange={(checked) => {
+                  onUpdate({ autoStart: checked })
+                  void desktopSyncAutostart(checked)
+                }}
+              />
+
+              <ToggleRow
+                label="Remember position & monitor"
+                description="Restores previous coordinates safely on connected monitors."
+                checked={settings.rememberPosition}
+                onChange={(checked) => onUpdate({ rememberPosition: checked })}
+              />
+
+              <div className="space-y-2 rounded-chatcn-lg border border-chatcn-border bg-chatcn-inset p-2.5">
+                <div className="flex items-center justify-between">
+                  <span className="chatcn-text-12 font-medium text-chatcn-fg-muted">
+                    Widget size (aspect-locked)
+                  </span>
+                  <span className="chatcn-text-12 tabular-nums text-chatcn-fg">
+                    {settings.desktopCardWidth} px
+                  </span>
                 </div>
-              ) : null}
-            </div>
-
-            <div className="space-y-1.5">
-              <div className="px-2 chatcn-text-12 font-medium text-chatcn-fg-muted">
-                Desktop window stacking
+                <input
+                  type="range"
+                  min={224}
+                  max={483}
+                  step={4}
+                  disabled={settings.lockPosition}
+                  value={settings.desktopCardWidth}
+                  onChange={(e) => {
+                    const width = Number(e.target.value)
+                    onUpdate({ desktopCardWidth: width })
+                    void desktopSetAspectSize(width)
+                  }}
+                  className="w-full accent-neutral-900 disabled:opacity-50 dark:accent-neutral-100"
+                  aria-label="Desktop widget size"
+                />
+                <div className="chatcn-text-12 text-chatcn-fg-subtle">
+                  Move anytime via top drag pill, Alt+Drag, or right-click menu.
+                </div>
               </div>
-              <Segmented
-                ariaLabel="Window stacking behavior"
-                value={settings.windowStacking}
-                onChange={(mode) => onUpdate({ windowStacking: mode })}
-                options={[
-                  { value: "normal", label: "Allow windows over" },
-                  { value: "always-on-top", label: "Stick on top" },
-                ]}
-              />
-              <div className="px-2 chatcn-text-12 text-chatcn-fg-subtle">
-                {settings.windowStacking === "always-on-top"
-                  ? isPipSupported
-                    ? "Desktop/PiP windows always keep Brave's native title bar for security. Use the borderless page widget above for a frameless look inside the browser."
-                    : "Your browser doesn't expose Document Picture-in-Picture; falling back to a floating popup window."
-                  : "Standalone popup window stays open across desktop apps with Brave's minimal title bar."}
-              </div>
-            </div>
 
-            <div className="flex flex-wrap gap-1.5 px-1">
-              {viewMode === "popup" ? (
-                <Button size="sm" variant="solid" onClick={onOpenFloatingWindow} className="flex-1">
-                  <Pin />
-                  {settings.windowStacking === "always-on-top"
-                    ? "Open & pin on top"
-                    : "Pop out floating window"}
-                </Button>
-              ) : (
+              <div className="flex flex-wrap gap-1.5 px-1">
                 <Button
                   size="sm"
-                  variant={isPipOpen ? "outline" : "solid"}
-                  onClick={onTogglePin}
-                  disabled={!isPipSupported}
+                  variant="outline"
+                  onClick={() => void desktopHideToTray()}
                   className="flex-1"
                 >
-                  <Pin />
-                  {isPipOpen ? "Unpin back to window" : "Pin on top of everything"}
+                  <EyeOff />
+                  Hide to tray
                 </Button>
-              )}
-            </div>
-
-            <div className="h-px bg-chatcn-border" />
-
-            <ToggleRow
-              label="Auto-start with browser"
-              description="Opens the floating widget automatically when Chrome or Brave starts."
-              checked={settings.autoStart}
-              onChange={(checked) => onUpdate({ autoStart: checked })}
-            />
-
-            <ToggleRow
-              label="Remember previous position"
-              description="Saves screen position and size whenever you move or resize it."
-              checked={settings.rememberPosition}
-              onChange={(checked) => onUpdate({ rememberPosition: checked })}
-            />
-
-            <div className="space-y-2 rounded-chatcn-lg border border-chatcn-border bg-chatcn-inset p-2.5">
-              <div className="flex items-center justify-between">
-                <span className="chatcn-text-12 font-medium text-chatcn-fg-muted">
-                  Manual position & size (px)
-                </span>
-                {boundsFeedback ? (
-                  <span className="inline-flex items-center gap-1 chatcn-text-12 text-chatcn-green">
-                    <Check className="size-3" />
-                    {boundsFeedback}
-                  </span>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => void desktopResetPosition()}
+                  className="flex-1"
+                >
+                  <RotateCcw />
+                  Reset position
+                </Button>
+              </div>
+            </>
+          ) : (
+            <>
+              <div className="space-y-2 rounded-chatcn-lg border border-chatcn-border bg-chatcn-inset p-2.5">
+                <ToggleRow
+                  label="Borderless widget on pages"
+                  description="Transparent rounded card & dithered shadow over browser tabs—no square box and no Brave top bar."
+                  checked={settings.pageWidgetEnabled}
+                  onChange={() => onTogglePageWidget()}
+                />
+                {settings.pageWidgetEnabled ? (
+                  <div className="space-y-2 border-t border-chatcn-border pt-2">
+                    <div className="flex items-center justify-between px-1">
+                      <span className="chatcn-text-12 text-chatcn-fg-subtle">Widget width</span>
+                      <span className="chatcn-text-12 tabular-nums text-chatcn-fg">
+                        {settings.pageWidgetWidth} px
+                      </span>
+                    </div>
+                    <input
+                      type="range"
+                      min={224}
+                      max={440}
+                      step={4}
+                      value={settings.pageWidgetWidth}
+                      onChange={(e) => onUpdate({ pageWidgetWidth: Number(e.target.value) })}
+                      className="w-full accent-neutral-900 dark:accent-neutral-100"
+                      aria-label="Page widget width"
+                    />
+                    <div className="flex justify-end">
+                      <Button
+                        size="xs"
+                        variant="ghost"
+                        onClick={() => onUpdate({ pageWidgetPos: null, pageWidgetWidth: 320 })}
+                      >
+                        Reset widget spot
+                      </Button>
+                    </div>
+                  </div>
                 ) : null}
               </div>
-              <div className="grid grid-cols-2 gap-1.5">
-                <label className="space-y-0.5">
-                  <span className="block chatcn-text-12 text-chatcn-fg-subtle">X (left)</span>
-                  <input
-                    type="number"
-                    value={boundsDraft.left}
-                    onChange={(e) =>
-                      setBoundsDraft((prev) => ({ ...prev, left: Number(e.target.value) || 0 }))
-                    }
-                    className={cn(INPUT_CLASS, "tabular-nums")}
-                  />
-                </label>
-                <label className="space-y-0.5">
-                  <span className="block chatcn-text-12 text-chatcn-fg-subtle">Y (top)</span>
-                  <input
-                    type="number"
-                    value={boundsDraft.top}
-                    onChange={(e) =>
-                      setBoundsDraft((prev) => ({ ...prev, top: Number(e.target.value) || 0 }))
-                    }
-                    className={cn(INPUT_CLASS, "tabular-nums")}
-                  />
-                </label>
-                <label className="space-y-0.5">
-                  <span className="block chatcn-text-12 text-chatcn-fg-subtle">Width</span>
-                  <input
-                    type="number"
-                    min={260}
-                    value={boundsDraft.width}
-                    onChange={(e) =>
-                      setBoundsDraft((prev) => ({ ...prev, width: Number(e.target.value) || 260 }))
-                    }
-                    className={cn(INPUT_CLASS, "tabular-nums")}
-                  />
-                </label>
-                <label className="space-y-0.5">
-                  <span className="block chatcn-text-12 text-chatcn-fg-subtle">Height</span>
-                  <input
-                    type="number"
-                    min={230}
-                    value={boundsDraft.height}
-                    onChange={(e) =>
-                      setBoundsDraft((prev) => ({ ...prev, height: Number(e.target.value) || 230 }))
-                    }
-                    className={cn(INPUT_CLASS, "tabular-nums")}
-                  />
-                </label>
+
+              <div className="space-y-1.5">
+                <div className="px-2 chatcn-text-12 font-medium text-chatcn-fg-muted">
+                  Desktop window stacking
+                </div>
+                <Segmented
+                  ariaLabel="Window stacking behavior"
+                  value={settings.windowStacking}
+                  onChange={(mode) => onUpdate({ windowStacking: mode })}
+                  options={[
+                    { value: "normal", label: "Allow windows over" },
+                    { value: "always-on-top", label: "Stick on top" },
+                  ]}
+                />
+                <div className="px-2 chatcn-text-12 text-chatcn-fg-subtle">
+                  {settings.windowStacking === "always-on-top"
+                    ? isPipSupported
+                      ? "Desktop/PiP windows keep Brave's native title bar for security. Use the borderless page widget above for a frameless look inside the browser."
+                      : "Your browser doesn't expose Document Picture-in-Picture; falling back to a floating popup window."
+                    : "Standalone popup window stays open across desktop apps with Brave's minimal title bar."}
+                </div>
               </div>
-              <div className="flex flex-wrap gap-1.5 pt-0.5">
-                <Button
-                  size="xs"
-                  variant="outline"
-                  onClick={async () => {
-                    const captured = await onCaptureBounds()
-                    if (captured) {
-                      setBoundsDraft(captured)
-                      flashBoundsNote("Saved")
-                    } else {
-                      flashBoundsNote("Open window first")
-                    }
-                  }}
-                >
-                  Use current
-                </Button>
-                <Button
-                  size="xs"
-                  variant="solid"
-                  onClick={async () => {
-                    const ok = await onApplyBounds(boundsDraft)
-                    flashBoundsNote(ok ? "Applied" : "Saved")
-                  }}
-                >
-                  Apply & save
-                </Button>
-                <Button
-                  size="xs"
-                  variant="ghost"
-                  onClick={async () => {
-                    await onResetBounds()
-                    setBoundsDraft({
-                      left: 100,
-                      top: 100,
-                      width: DEFAULT_WINDOW_SIZE.width,
-                      height: DEFAULT_WINDOW_SIZE.height,
-                    })
-                    flashBoundsNote("Reset")
-                  }}
-                >
-                  Reset
-                </Button>
+
+              <div className="flex flex-wrap gap-1.5 px-1">
+                {viewMode === "popup" ? (
+                  <Button size="sm" variant="solid" onClick={onOpenFloatingWindow} className="flex-1">
+                    <Pin />
+                    {settings.windowStacking === "always-on-top"
+                      ? "Open & pin on top"
+                      : "Pop out floating window"}
+                  </Button>
+                ) : (
+                  <Button
+                    size="sm"
+                    variant={isPipOpen ? "outline" : "solid"}
+                    onClick={onTogglePin}
+                    disabled={!isPipSupported}
+                    className="flex-1"
+                  >
+                    <Pin />
+                    {isPipOpen ? "Unpin back to window" : "Pin on top of everything"}
+                  </Button>
+                )}
               </div>
-            </div>
-          </>
+
+              <div className="h-px bg-chatcn-border" />
+
+              <ToggleRow
+                label="Auto-start with browser"
+                description="Opens the floating widget automatically when Chrome or Brave starts."
+                checked={settings.autoStart}
+                onChange={(checked) => onUpdate({ autoStart: checked })}
+              />
+
+              <ToggleRow
+                label="Remember previous position"
+                description="Saves screen position and size whenever you move or resize it."
+                checked={settings.rememberPosition}
+                onChange={(checked) => onUpdate({ rememberPosition: checked })}
+              />
+
+              <div className="space-y-2 rounded-chatcn-lg border border-chatcn-border bg-chatcn-inset p-2.5">
+                <div className="flex items-center justify-between">
+                  <span className="chatcn-text-12 font-medium text-chatcn-fg-muted">
+                    Manual position & size (px)
+                  </span>
+                  {boundsFeedback ? (
+                    <span className="inline-flex items-center gap-1 chatcn-text-12 text-chatcn-green">
+                      <Check className="size-3" />
+                      {boundsFeedback}
+                    </span>
+                  ) : null}
+                </div>
+                <div className="grid grid-cols-2 gap-1.5">
+                  <label className="space-y-0.5">
+                    <span className="block chatcn-text-12 text-chatcn-fg-subtle">X (left)</span>
+                    <input
+                      type="number"
+                      value={boundsDraft.left}
+                      onChange={(e) =>
+                        setBoundsDraft((prev) => ({ ...prev, left: Number(e.target.value) || 0 }))
+                      }
+                      className={cn(INPUT_CLASS, "tabular-nums")}
+                    />
+                  </label>
+                  <label className="space-y-0.5">
+                    <span className="block chatcn-text-12 text-chatcn-fg-subtle">Y (top)</span>
+                    <input
+                      type="number"
+                      value={boundsDraft.top}
+                      onChange={(e) =>
+                        setBoundsDraft((prev) => ({ ...prev, top: Number(e.target.value) || 0 }))
+                      }
+                      className={cn(INPUT_CLASS, "tabular-nums")}
+                    />
+                  </label>
+                  <label className="space-y-0.5">
+                    <span className="block chatcn-text-12 text-chatcn-fg-subtle">Width</span>
+                    <input
+                      type="number"
+                      min={260}
+                      value={boundsDraft.width}
+                      onChange={(e) =>
+                        setBoundsDraft((prev) => ({ ...prev, width: Number(e.target.value) || 260 }))
+                      }
+                      className={cn(INPUT_CLASS, "tabular-nums")}
+                    />
+                  </label>
+                  <label className="space-y-0.5">
+                    <span className="block chatcn-text-12 text-chatcn-fg-subtle">Height</span>
+                    <input
+                      type="number"
+                      min={230}
+                      value={boundsDraft.height}
+                      onChange={(e) =>
+                        setBoundsDraft((prev) => ({ ...prev, height: Number(e.target.value) || 230 }))
+                      }
+                      className={cn(INPUT_CLASS, "tabular-nums")}
+                    />
+                  </label>
+                </div>
+                <div className="flex flex-wrap gap-1.5 pt-0.5">
+                  <Button
+                    size="xs"
+                    variant="outline"
+                    onClick={async () => {
+                      const captured = await onCaptureBounds()
+                      if (captured) {
+                        setBoundsDraft(captured)
+                        flashBoundsNote("Saved")
+                      } else {
+                        flashBoundsNote("Open window first")
+                      }
+                    }}
+                  >
+                    Use current
+                  </Button>
+                  <Button
+                    size="xs"
+                    variant="solid"
+                    onClick={async () => {
+                      const ok = await onApplyBounds(boundsDraft)
+                      flashBoundsNote(ok ? "Applied" : "Saved")
+                    }}
+                  >
+                    Apply & save
+                  </Button>
+                  <Button
+                    size="xs"
+                    variant="ghost"
+                    onClick={async () => {
+                      await onResetBounds()
+                      setBoundsDraft({
+                        left: 100,
+                        top: 100,
+                        width: DEFAULT_WINDOW_SIZE.width,
+                        height: DEFAULT_WINDOW_SIZE.height,
+                      })
+                      flashBoundsNote("Reset")
+                    }}
+                  >
+                    Reset
+                  </Button>
+                </div>
+              </div>
+            </>
+          )
         ) : null}
 
         {tab === "display" ? (
@@ -885,12 +1018,14 @@ export function SettingsDrawer({
               onChange={(checked) => onUpdate({ showSeconds: checked })}
             />
 
-            <ToggleRow
-              label="Show colored ground"
-              description="Matches the full card backdrop and dithered shadow."
-              checked={settings.showGround}
-              onChange={(checked) => onUpdate({ showGround: checked })}
-            />
+            {!isDesktop ? (
+              <ToggleRow
+                label="Show colored ground"
+                description="Adds the outer colored backdrop around the rounded card."
+                checked={settings.showGround}
+                onChange={(checked) => onUpdate({ showGround: checked })}
+              />
+            ) : null}
 
             <ToggleRow
               label="Follow current time"
@@ -899,25 +1034,46 @@ export function SettingsDrawer({
               onChange={(checked) => onUpdate({ followCurrentTime: checked })}
             />
 
-            <div className="pt-1">
-              <Button
-                size="xs"
-                variant="outline"
-                onClick={() => {
-                  onResetAll()
-                  flashBoundsNote("Defaults restored")
-                }}
-              >
-                <RotateCcw />
-                Reset all defaults ({DEFAULT_SETTINGS.unit}°, {DEFAULT_SETTINGS.clock}h)
-              </Button>
+            <div className="space-y-2 border-t border-chatcn-border pt-2">
+              <div className="flex flex-wrap gap-1.5">
+                <Button
+                  size="xs"
+                  variant="outline"
+                  onClick={() => {
+                    onResetAll()
+                    flashBoundsNote("Defaults restored")
+                  }}
+                >
+                  <RotateCcw />
+                  Reset defaults ({DEFAULT_SETTINGS.unit}°, {DEFAULT_SETTINGS.clock}h)
+                </Button>
+                <Button
+                  size="xs"
+                  variant="outline"
+                  onClick={() => {
+                    if (!wipeConfirm) {
+                      setWipeConfirm(true)
+                      window.setTimeout(() => setWipeConfirm(false), 3500)
+                      return
+                    }
+                    setWipeConfirm(false)
+                    void onWipeLocalData()
+                  }}
+                  className={cn(wipeConfirm && "border-chatcn-red-border text-chatcn-red")}
+                >
+                  <Trash2 />
+                  {wipeConfirm ? "Click again to wipe" : "Reset & wipe data"}
+                </Button>
+              </div>
             </div>
           </>
         ) : null}
       </div>
 
       <div className="border-t border-chatcn-border px-3 py-1.5 chatcn-text-12 text-chatcn-fg-subtle">
-        All preferences and cached forecasts stay locally in your browser.
+        {isDesktop
+          ? "Zero telemetry. Settings stored locally in %APPDATA%\\dev.minimalclock.pixelweather."
+          : "All preferences and cached forecasts stay locally in your browser."}
       </div>
     </div>
   )

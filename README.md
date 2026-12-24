@@ -1,85 +1,93 @@
-# Pixel Weather Clock (Chrome & Brave Extension)
+# Pixel Weather Clock (Windows Desktop Widget + Chrome/Brave Extension)
 
-A minimal, local-first, offline-capable Chrome/Brave extension built with the [chatcn Pixel Weather](https://chatcn.dev/docs/components/pixel-weather.md) component (`npx shadcn@latest add https://chatcn.dev/r/pixel-weather.json`).
+A local-first, offline-capable real-time clock and animated pixel weather widget built with the [chatcn Pixel Weather](https://chatcn.dev/docs/components/pixel-weather.md) component (`npx shadcn@latest add https://chatcn.dev/r/pixel-weather.json`).
 
-It renders `ground={false}` by default—keeping just the rounded Pixel Weather card, its live clock, and its dithered shadow without an outer colored square box—along with optional location, a **borderless in-page floating widget**, detached desktop windows, OS-level always-on-top pinning (Document Picture-in-Picture), auto-start on browser launch, and automatic/manual window position saving.
+Both targets share the exact same React/Canvas widget, bundled `Hedvig Letters Sans` font, thermal sky palettes, and offline weather engine:
+- **Native Windows Desktop Widget (Tauri v2):** Frameless, transparent rounded card + dithered shadow (`ground={false}`) floating directly on your desktop or above apps, with System Tray, separate Settings window, `Ctrl+Alt+W` click-through, auto-start on login, and a clean NSIS installer/uninstaller.
+- **Chrome / Brave Extension (MV3):** Toolbar popup, borderless transparent page overlay widget, detached floating window, and Document Picture-in-Picture pinning (`dist-ext/`).
 
-## Install in Chrome or Brave
+---
 
-### 1. Build the extension
+## Option A: Windows Desktop Widget (Tauri v2)
 
-If you don't already have the `dist/` folder built:
-
+### Build & Install (Windows Desktop)
 ```bash
 npm install
-npm run build
+npm run build:desktop
 ```
+The compiled Windows installer and executable are created at:
+- **NSIS Installer:** `src-tauri\target\release\bundle\nsis\Pixel Weather Clock_1.1.0_x64-setup.exe`
+- **Standalone executable:** `src-tauri\target\release\pixel-weather-clock.exe`
 
-This creates the ready-to-load Manifest V3 extension inside `dist/`.
+To install on Windows:
+1. Double-click **`Pixel Weather Clock_1.1.0_x64-setup.exe`** (per-user install, no administrator rights required).
+2. Follow the setup wizard; once installed, launch **Pixel Weather Clock** from the Start Menu.
+3. The widget floats directly on your desktop and adds a **System Tray** icon near the clock.
 
-### 2. Load the unpacked extension
+To uninstall completely:
+1. Open **Windows Settings → Apps → Installed apps** (or run the uninstaller from Start Menu / Control Panel).
+2. Search for **Pixel Weather Clock**, click `•••` → **Uninstall**.
+3. The installer hooks automatically:
+   - Stop any running `pixel-weather-clock.exe` process.
+   - Remove the optional `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` startup entry (if Auto-start was enabled).
+   - Remove Start Menu / Desktop shortcuts.
+   - Delete `%APPDATA%\dev.minimalclock.pixelweather\` and `%LOCALAPPDATA%\dev.minimalclock.pixelweather\`.
 
-#### In Google Chrome
-1. Open Chrome and navigate to `chrome://extensions`
-2. Turn on **Developer mode** (toggle in the top-right corner).
-3. Click **Load unpacked**.
-4. Select the **`dist`** folder inside this project (e.g. `n:\AntiGRAVITY\minimalClock\dist`).
-5. Click the puzzle-piece (**Extensions**) icon in the Chrome toolbar and **Pin** **Pixel Weather Clock** for quick access.
+### Desktop Widget Controls
+- **Move widget:** Hover the top center edge to reveal the **`⋮⋮` drag pill**, or hold **`Alt + Drag`** (or `Ctrl + Drag`) anywhere on the card without fighting the timeline scrubber.
+- **Resize (aspect-locked):** Hover the bottom-right corner and drag to resize while keeping the exact `276:284` ratio.
+- **Lock Position:** Freezes position and size (timeline scrubbing still works).
+- **Click-through mode (`Ctrl+Alt+W`):** Lets mouse clicks pass straight through the widget to apps beneath. Press `Ctrl+Alt+W` anytime or use the System Tray menu to restore interaction.
+- **Right-click menu & System Tray:**
+  - Left-click tray icon: show / hide widget
+  - Right-click menu (tray or widget): **Always on Top**, **Lock Position**, **Click-through (`Ctrl+Alt+W`)**, **Auto-start on Login**, **Open Settings…**, **Reset Position**, **Hide to Tray**, **Quit**.
+- **Separate Settings window:** Opens in its own compact rounded window so you can watch the desktop widget react live as you adjust temperature, weather conditions, appearance, or bounds.
 
-#### In Brave
-1. Open Brave and navigate to `brave://extensions`
-2. Turn on **Developer mode** (toggle in the top-right corner).
-3. Click **Load unpacked**.
-4. Select the **`dist`** folder inside this project.
-5. Click the puzzle-piece (**Extensions**) icon in the toolbar and **Pin** **Pixel Weather Clock**.
+### Privacy & Complete Uninstall
+- **Zero telemetry:** No analytics, crash reporting, auto-updater pings, or remote fonts.
+- **Zero-network default:** Starts offline with **Provide location** turned **Off**. Location/Open-Meteo requests only happen if you explicitly enable location + live forecast or search a city online.
+- **Readable local data paths (exact):**
+  - Settings & forecast cache: `%APPDATA%\dev.minimalclock.pixelweather\` (`settings.json`, `forecast.json`)
+  - WebView2 runtime cache: `%LOCALAPPDATA%\dev.minimalclock.pixelweather\`
+  - Optional per-user startup entry (only when Auto-start is enabled): `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` (`Pixel Weather Clock`)
+- **Reset & Wipe Data:** Click **Settings → Display → Reset & wipe data** at any time to clear stored JSON files and remove the startup entry.
+- **Clean Uninstall:** Uninstalling from **Windows Settings → Apps → Installed apps** runs NSIS pre/post-uninstall hooks that stop any running widget process, remove the `HKCU\...\Run` entry if present, remove shortcuts, and delete both `%APPDATA%\dev.minimalclock.pixelweather` and `%LOCALAPPDATA%\dev.minimalclock.pixelweather`.
 
-> **Tip:** Whenever you rebuild after making changes (`npm run build`), return to `chrome://extensions` or `brave://extensions` and click the **Reload** icon on **Pixel Weather Clock**.
+---
 
-## Display Modes & Browser Title-Bar Behavior
+## Option B: Chrome / Brave Extension
 
-- **Borderless Widget on Pages (Recommended for a true frameless widget):**
-  Click the **Layers** icon on the card (or toggle **Borderless widget on pages** in **Settings → Window**). It renders inside an isolated, transparent Shadow DOM iframe (`ground={false}`) with **no square box, no border, and no Brave/Chrome top title bar**, showing just the rounded card and its dithered shadow floating over webpages. Hover near the top center to drag it anywhere (`⋮⋮`) or dismiss (`×`). Position and size persist across tabs and browser restarts.
-  *(Note: browser security rules block content scripts on internal pages like `chrome://` or `brave://extensions`.)*
-- **Toolbar Popup:**
-  Clicking the extension toolbar icon opens the card tightly sized (`344×354` when `ground={false}`) with no colored outer ground box.
-- **Desktop Floating Window & Always-on-Top:**
-  For floating **outside** the browser over other desktop apps, use **Pop out desktop window** or **Stick on top** (Document Picture-in-Picture).
-  *(Browser platform limitation: Chrome and Brave require a native window title bar and rectangular frame on every standalone `chrome.windows` popup and Document Picture-in-Picture window for anti-spoofing security—extensions cannot remove the OS/Brave title bar on standalone desktop windows.)*
-
-## Features & Settings
-
-Hover over the widget card and click the **Settings** (sliders) icon in the bottom-right edge above the hour strip.
-
-### Location & Offline Weather
-- **Provide location (Off by default):** When **Off**, zero geolocation calls and zero network requests are made. The widget runs 100% locally and offline using your system clock and customizable offline weather/temperature/sunrise/sunset.
-- **Manual city or coordinates:** Includes 100+ built-in offline cities plus editable latitude/longitude. When online, you can also press **Search** to geocode any city via Open-Meteo.
-- **Auto (GPS):** Uses browser geolocation only when explicitly enabled and requested.
-- **Live forecast (cached offline):** Fetches hourly temperature, WMO weather condition codes, and sunrise/sunset from [Open-Meteo](https://open-meteo.com/) (no API key required) and caches the 24-hour forecast locally in `chrome.storage.local` so it continues working offline and converts between °C and °F instantaneously.
-- **Show location name:** Optionally hide the city name to display only your live clock or a custom header label.
-
-### Window, Auto-start & Saved Position
-- **Borderless widget on pages:** Toggle on/off, adjust widget width (`224–440 px`), drag to any corner, and reset position.
-- **Desktop window stacking:** Choose **Allow windows over** (normal detached popup) or **Stick on top** (OS-level Document Picture-in-Picture).
-- **Auto-start with browser:** Automatically opens the floating window when Chrome or Brave launches (`chrome.runtime.onStartup`).
-- **Remember previous position:** Saves screen position (`X`, `Y`) and size (`Width`, `Height`) automatically whenever you move or resize the floating window.
-- **Manual position & size:** Enter exact pixel coordinates and dimensions, click **Use current** to capture the open window's placement, **Apply & save** to move/resize immediately, or **Reset** to clear saved bounds.
-
-### Display & Controls
-- **12-hour / 24-hour clock** and optional **seconds**.
-- **Celsius (°C) / Fahrenheit (°F)** conversion works instantaneously offline.
-- **Show colored ground** toggles the outer colored ground (`ground={false}` by default).
-- **Drag or use arrow keys** along the 24-hour bar strip to scrub through the day, then click **Now** to return to the current hour.
-
-## Privacy & Offline Design
-- No backend servers, no analytics, no tracking, no external CDNs.
-- **Hedvig Letters Sans** is bundled locally via `@fontsource/hedvig-letters-sans`.
-- All settings, saved window/widget positions, and cached forecasts are stored exclusively in `chrome.storage.local`.
-- Network calls only occur if **Provide location** and **Live forecast** are turned on (or when clicking **Search** for a city online).
-
-## Development
-
+### 1. Build the extension
 ```bash
-npm run dev        # Preview in browser during development
-npm run typecheck  # Run TypeScript checks
-npm run build      # Type-check and build MV3 extension into dist/
+npm install
+npm run build:ext
+```
+This outputs the Manifest V3 extension into **`dist-ext/`**.
+
+### 2. Load unpacked in Chrome or Brave
+1. Open `chrome://extensions` (Chrome) or `brave://extensions` (Brave).
+2. Enable **Developer mode** (top-right toggle).
+3. Click **Load unpacked** and select **`dist-ext`** inside this project.
+4. Pin **Pixel Weather Clock** from the toolbar Extensions menu.
+
+### Extension Display Modes
+- **Toolbar Popup:** Tightly sized rounded card (`344×354` with `ground={false}`).
+- **Borderless Widget on Pages:** Click the **Layers** button (or enable in **Settings → Window**) to float a transparent rounded card + dithered shadow over HTTP/HTTPS webpages with no Brave/Chrome top bar.
+- **Desktop Popup / Always-on-Top PiP:** Opens a standalone browser popup or Document Picture-in-Picture window (note: Chrome/Brave enforces a native window title bar on standalone extension/PiP windows).
+
+---
+
+## Shared Features
+- **Logical Offline Weather & Thermal Palettes:** Setting manual temperature `≤ 0°C` automatically switches to **Snow** until manually overridden; higher intensity increases wind speed, fall speed, and drifting mist across snow, rain, storm, and fog; hot days (`40–45°C`) shift daytime palettes toward warm terracotta-red.
+- **Live Sync & Sleep/Wake Recovery:** Automatically re-syncs system clock and solar hour after sleep/wake or timezone shifts, and pauses canvas animation when hidden to the tray.
+- **Browser/OS Theme Sync:** Settings defaults to **Auto**, following Windows/browser Dark or Light mode (with manual Dark/Light overrides).
+
+## Development Scripts
+```bash
+npm run dev            # Vite frontend dev server (port 1420)
+npm run dev:desktop    # Run Tauri v2 desktop widget in dev mode
+npm run build          # Type-check & build desktop frontend into dist/
+npm run build:ext      # Type-check & build Chrome/Brave extension into dist-ext/
+npm run build:desktop  # Build native Windows executable & NSIS installer
+npm run typecheck      # Strict TypeScript check
 ```

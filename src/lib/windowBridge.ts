@@ -1,6 +1,7 @@
+import { isTauriRuntime } from "./platform"
 import { normalizeBounds, type WindowBounds } from "./settings"
 
-export type ViewMode = "popup" | "window" | "widget"
+export type ViewMode = "popup" | "window" | "widget" | "desktop" | "settings"
 
 export function isExtensionContext(): boolean {
   return typeof chrome !== "undefined" && Boolean(chrome.runtime?.id)
@@ -11,6 +12,9 @@ export function getViewMode(): ViewMode {
   const mode = params.get("mode")
   if (mode === "window") return "window"
   if (mode === "widget") return "widget"
+  if (mode === "desktop") return "desktop"
+  if (mode === "settings") return "settings"
+  if (isTauriRuntime()) return "desktop"
   return "popup"
 }
 

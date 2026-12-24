@@ -1,9 +1,34 @@
 import * as React from "react"
 import { createPortal } from "react-dom"
-import { ExternalLink, Layers, Pin, PinOff, SlidersHorizontal, WifiOff, X } from "lucide-react"
+import {
+  ExternalLink,
+  EyeOff,
+  Layers,
+  Lock,
+  Pin,
+  PinOff,
+  SlidersHorizontal,
+  Unlock,
+  WifiOff,
+  X,
+} from "lucide-react"
 import { Button } from "@/components/ui/chatcn/button"
 import { PixelWeather } from "@/components/ui/chatcn/pixel-weather"
 import { SettingsDrawer } from "@/components/SettingsDrawer"
+import {
+  desktopCloseCurrentWindow,
+  desktopHideToTray,
+  desktopListenBoundsChange,
+  desktopOpenSettingsWindow,
+  desktopPopupMenu,
+  desktopSaveBounds,
+  desktopSetAlwaysOnTop,
+  desktopSetAspectSize,
+  desktopSetLockPosition,
+  desktopStartDragging,
+  isTauriRuntime,
+  tauriSubscribe,
+} from "@/lib/platform"
 import {
   DEFAULT_SETTINGS,
   loadCachedForecast,
@@ -13,6 +38,7 @@ import {
   saveSettings,
   subscribeCachedForecast,
   subscribeSettings,
+  wipeAllLocalData,
   type AppSettings,
   type CachedForecast,
   type ThemePreference,
@@ -91,26 +117,54 @@ function useResolvedDark(theme: ThemePreference): boolean {
   return systemDark
 }
 
-function useLiveNow(timerHost: Window | null): Date {
+function useLiveNow(timerHost: Window | null, onWake?: () => void): Date {
   const [now, setNow] = React.useState(() => new Date())
+  const wakeRef = React.useRef(onWake)
+  wakeRef.current = onWake
+
   React.useEffect(() => {
     const host = timerHost ?? window
     let timeoutId: number
-    const schedule = () => {
+    let lastTickMs = Date.now()
+
+    const tick = (triggerWakeIfJump: boolean) => {
       const current = new Date()
+      const currentMs = current.getTime()
+      const jump = Math.abs(currentMs - lastTickMs)
+      lastTickMs = currentMs
       setNow(current)
+      if (triggerWakeIfJump && jump > 4000) {
+        wakeRef.current?.()
+      }
       const msToNextSecond = 1000 - current.getMilliseconds() + 20
-      timeoutId = host.setTimeout(schedule, msToNextSecond)
+      timeoutId = host.setTimeout(() => tick(true), msToNextSecond)
     }
+
+    const onVisibilityOrFocus = () => {
+      if (document.visibilityState === "visible") {
+        host.clearTimeout(timeoutId)
+        tick(true)
+        wakeRef.current?.()
+      }
+    }
+
     const msToNextSecond = 1000 - (Date.now() % 1000) + 20
-    timeoutId = host.setTimeout(schedule, msToNextSecond)
-    return () => host.clearTimeout(timeoutId)
+    timeoutId = host.setTimeout(() => tick(true), msToNextSecond)
+    window.addEventListener("focus", onVisibilityOrFocus)
+    document.addEventListener("visibilitychange", onVisibilityOrFocus)
+    return () => {
+      host.clearTimeout(timeoutId)
+      window.removeEventListener("focus", onVisibilityOrFocus)
+      document.removeEventListener("visibilitychange", onVisibilityOrFocus)
+    }
   }, [timerHost])
   return now
 }
 
 export function WeatherWidgetApp() {
   const viewMode = React.useMemo(() => getViewMode(), [])
+  const isDesktopWidget = viewMode === "desktop"
+  const isSettingsWindow = viewMode === "settings"
   const pipSupported = React.useMemo(() => isDocumentPipSupported(), [])
   const [showPinHint, setShowPinHint] = React.useState(() => viewMode === "window" && wantsAutoPinHint())
 
@@ -124,22 +178,20 @@ export function WeatherWidgetApp() {
   const [manualHour, setManualHour] = React.useState<number | null>(null)
   const [pipWindow, setPipWindow] = React.useState<DocumentPictureInPictureWindow | null>(null)
   const [notice, setNotice] = React.useState<string | null>(null)
+  const [resizingWidth, setResizingWidth] = React.useState<number | null>(null)
 
   const unpinningRef = React.useRef(false)
   const stageRef = React.useRef<HTMLDivElement>(null)
   const [metrics, setMetrics] = React.useState<CardMetrics>(DEFAULT_METRICS)
 
-  const now = useLiveNow(pipWindow)
-  const currentHour = now.getHours()
-  const activeHour = manualHour ?? (settings.followCurrentTime ? currentHour : undefined)
-  const effectiveGround = viewMode === "widget" ? false : settings.showGround
+  const effectiveGround = viewMode === "widget" || isDesktopWidget ? false : settings.showGround
   const isDark = useResolvedDark(settings.theme)
 
   const showTempNotice = React.useCallback((text: string) => {
     setNotice(text)
     window.setTimeout(() => {
       setNotice((prev) => (prev === text ? null : prev))
-    }, 2800)
+    }, 2600)
   }, [])
 
   React.useEffect(() => {
@@ -175,6 +227,13 @@ export function WeatherWidgetApp() {
       unsubCache()
     }
   }, [])
+
+  React.useEffect(() => {
+    if (!isDesktopWidget) return
+    return tauriSubscribe<boolean>("click-through-toggled", (enabled) => {
+      showTempNotice(enabled ? "Click-through ON · Press Ctrl+Alt+W to restore" : "Click-through OFF")
+    })
+  }, [isDesktopWidget, showTempNotice])
 
   React.useEffect(() => {
     const onOnline = () => setIsOnline(true)
@@ -232,8 +291,22 @@ export function WeatherWidgetApp() {
     }
   }, [viewMode, settingsLoaded, settings.rememberPosition, pipWindow])
 
-  // Single-window lifecycle for Document PiP:
-  // Unpin restores the host window; closing PiP via × closes the minimized host window cleanly.
+  // Auto-save desktop widget bounds (x, y, width, height, monitor) when moved/resized.
+  React.useEffect(() => {
+    if (!isDesktopWidget || !settingsLoaded || !settings.rememberPosition) return
+    let timer: number | undefined
+    const unlisten = desktopListenBoundsChange(() => {
+      window.clearTimeout(timer)
+      timer = window.setTimeout(() => {
+        void desktopSaveBounds()
+      }, 400)
+    })
+    return () => {
+      window.clearTimeout(timer)
+      unlisten()
+    }
+  }, [isDesktopWidget, settingsLoaded, settings.rememberPosition])
+
   React.useEffect(() => {
     if (!pipWindow) return
     const onPageHide = () => {
@@ -307,6 +380,27 @@ export function WeatherWidgetApp() {
     },
     [settings, cachedForecast],
   )
+
+  const handleSystemWake = React.useCallback(() => {
+    if (!settingsLoaded || !settings.provideLocation || !settings.liveWeather || !navigator.onLine) {
+      return
+    }
+    const staleMs = Math.max(10, settings.refreshIntervalMin) * 60 * 1000
+    if (!cachedForecast || Date.now() - cachedForecast.fetchedAt >= staleMs) {
+      void syncForecast()
+    }
+  }, [
+    settingsLoaded,
+    settings.provideLocation,
+    settings.liveWeather,
+    settings.refreshIntervalMin,
+    cachedForecast,
+    syncForecast,
+  ])
+
+  const now = useLiveNow(pipWindow, handleSystemWake)
+  const currentHour = now.getHours()
+  const activeHour = manualHour ?? (settings.followCurrentTime ? currentHour : undefined)
 
   React.useEffect(() => {
     if (typeof chrome === "undefined" || !chrome.runtime?.onMessage) return
@@ -491,6 +585,12 @@ export function WeatherWidgetApp() {
 
   const handleTogglePin = React.useCallback(async () => {
     setNotice(null)
+    if (isDesktopWidget) {
+      const next = !settings.alwaysOnTop
+      updateSettings({ alwaysOnTop: next })
+      await desktopSetAlwaysOnTop(next)
+      return
+    }
     if (pipWindow) {
       unpinningRef.current = true
       pipWindow.close()
@@ -516,12 +616,35 @@ export function WeatherWidgetApp() {
       setShowPinHint(false)
       setPipWindow(win)
       updateSettings({ windowStacking: "always-on-top" })
-      // Auto-minimize the host window so only the single always-on-top PiP window remains visible.
       await setFloatingWindowState("minimized")
     } catch (err) {
       showTempNotice(err instanceof Error ? err.message : "Unable to open always-on-top window.")
     }
-  }, [pipWindow, viewMode, pipSupported, effectiveGround, isDark, updateSettings, showTempNotice])
+  }, [
+    isDesktopWidget,
+    settings.alwaysOnTop,
+    pipWindow,
+    viewMode,
+    pipSupported,
+    effectiveGround,
+    isDark,
+    updateSettings,
+    showTempNotice,
+  ])
+
+  const handleToggleLockDesktop = React.useCallback(() => {
+    const next = !settings.lockPosition
+    updateSettings({ lockPosition: next })
+    void desktopSetLockPosition(next)
+  }, [settings.lockPosition, updateSettings])
+
+  const handleOpenSettings = React.useCallback(() => {
+    if (isDesktopWidget && isTauriRuntime()) {
+      void desktopOpenSettingsWindow()
+      return
+    }
+    setSettingsOpen(true)
+  }, [isDesktopWidget])
 
   const handleCaptureBounds = React.useCallback(async (): Promise<WindowBounds | null> => {
     const bounds =
@@ -552,12 +675,114 @@ export function WeatherWidgetApp() {
     setWeatherError(null)
   }, [])
 
+  const handleWipeLocalData = React.useCallback(async () => {
+    await wipeAllLocalData()
+    setSettings({ ...DEFAULT_SETTINGS })
+    setCachedForecast(null)
+    setManualHour(null)
+    setWeatherError(null)
+    showTempNotice("All local settings & cached data wiped.")
+  }, [showTempNotice])
+
+  const handleStartResize = React.useCallback(
+    (e: React.PointerEvent) => {
+      if (!isDesktopWidget || settings.lockPosition || e.button !== 0) return
+      e.preventDefault()
+      e.stopPropagation()
+      const startX = e.clientX
+      const startY = e.clientY
+      const startW = Math.round(metrics.width || settings.desktopCardWidth || 320)
+      let latestW = startW
+      setResizingWidth(startW)
+
+      const onMove = (moveEvent: PointerEvent) => {
+        const delta = Math.max(moveEvent.clientX - startX, moveEvent.clientY - startY)
+        latestW = Math.min(483, Math.max(224, Math.round(startW + delta)))
+        setResizingWidth(latestW)
+        void desktopSetAspectSize(latestW)
+      }
+
+      const onUp = () => {
+        window.removeEventListener("pointermove", onMove)
+        window.removeEventListener("pointerup", onUp)
+        window.removeEventListener("pointercancel", onUp)
+        setResizingWidth(null)
+        updateSettings({ desktopCardWidth: latestW })
+        void desktopSaveBounds()
+      }
+
+      window.addEventListener("pointermove", onMove)
+      window.addEventListener("pointerup", onUp)
+      window.addEventListener("pointercancel", onUp)
+    },
+    [isDesktopWidget, settings.lockPosition, metrics.width, settings.desktopCardWidth, updateSettings],
+  )
+
+  if (isSettingsWindow) {
+    if (!settingsLoaded) {
+      return (
+        <div className="grid h-full w-full place-items-center bg-transparent chatcn-text-13 text-chatcn-fg-subtle">
+          Loading…
+        </div>
+      )
+    }
+    return (
+      <div className="h-full w-full bg-transparent p-2">
+        <SettingsDrawer
+          settings={settings}
+          cachedForecast={cachedForecast}
+          viewMode={viewMode}
+          standalone
+          isPipOpen={false}
+          isPipSupported={false}
+          isOnline={isOnline}
+          isLoadingWeather={isLoadingWeather}
+          weatherError={weatherError}
+          onClose={() => void desktopCloseCurrentWindow()}
+          onUpdate={updateSettings}
+          onTogglePageWidget={() => {}}
+          onRefreshWeather={() => void syncForecast()}
+          onDetectLocation={() =>
+            void syncForecast({
+              forceDetect: true,
+              targetSettings: { ...settings, provideLocation: true, locationMode: "auto" },
+            })
+          }
+          onOpenFloatingWindow={() => {}}
+          onTogglePin={() => void handleTogglePin()}
+          onCaptureBounds={handleCaptureBounds}
+          onApplyBounds={handleApplyBounds}
+          onResetBounds={handleResetBounds}
+          onResetAll={handleResetAll}
+          onWipeLocalData={handleWipeLocalData}
+        />
+      </div>
+    )
+  }
+
   const widgetContent = (
     <div
       ref={stageRef}
+      onPointerDownCapture={(e) => {
+        if (
+          isDesktopWidget &&
+          !settings.lockPosition &&
+          e.button === 0 &&
+          (e.altKey || e.ctrlKey)
+        ) {
+          e.preventDefault()
+          e.stopPropagation()
+          void desktopStartDragging()
+        }
+      }}
+      onContextMenu={(e) => {
+        if (!isDesktopWidget) return
+        e.preventDefault()
+        void desktopPopupMenu()
+      }}
       className={cn(
         "group relative flex h-full w-full items-center justify-center overflow-hidden bg-transparent",
-        viewMode === "widget" && "p-[18px]",
+        (viewMode === "widget" || isDesktopWidget) && "p-[18px]",
       )}
       style={{
         backgroundColor: effectiveGround ? metrics.ground : "transparent",
@@ -611,12 +836,45 @@ export function WeatherWidgetApp() {
             </div>
           ) : null}
 
+          {/* Hover-only top drag pill on desktop widget (does not fight timeline scrubbing) */}
+          {isDesktopWidget && !settings.lockPosition ? (
+            <div
+              onMouseDown={(e) => {
+                if (e.button !== 0) return
+                e.preventDefault()
+                e.stopPropagation()
+                void desktopStartDragging()
+              }}
+              title="Drag to move widget (or Alt+Drag anywhere)"
+              className="pointer-events-auto absolute top-[6px] left-1/2 -translate-x-1/2 cursor-grab rounded-full px-2.5 py-0.5 text-[11px] leading-none tracking-[1px] opacity-0 backdrop-blur-[4px] transition-opacity duration-150 group-hover:opacity-85 active:cursor-grabbing"
+              style={{
+                backgroundColor: `color-mix(in srgb, ${metrics.ink0} 62%, transparent)`,
+                color: metrics.ink3,
+              }}
+            >
+              ⋮⋮
+            </div>
+          ) : null}
+
+          {/* Aspect-locked corner resize grip on desktop widget */}
+          {isDesktopWidget && !settings.lockPosition ? (
+            <div
+              onPointerDown={handleStartResize}
+              title="Drag to resize (aspect-locked)"
+              className="pointer-events-auto absolute right-[6px] bottom-[6px] size-3.5 cursor-nwse-resize rounded-br-lg opacity-0 transition-opacity duration-150 group-hover:opacity-85"
+              style={{
+                borderRight: `2px solid ${metrics.ink3}`,
+                borderBottom: `2px solid ${metrics.ink3}`,
+              }}
+            />
+          ) : null}
+
           <div
             className={cn(
               "pointer-events-auto absolute flex items-center gap-1 transition-opacity duration-200",
               isScrubbedAway || settingsOpen || showPinHint
                 ? "opacity-95"
-                : "opacity-35 group-hover:opacity-95 focus-within:opacity-100",
+                : "opacity-0 group-hover:opacity-95 focus-within:opacity-100",
             )}
             style={{
               right: "4.5%",
@@ -651,7 +909,7 @@ export function WeatherWidgetApp() {
               </span>
             ) : null}
 
-            {viewMode !== "widget" ? (
+            {!isDesktopWidget && viewMode !== "widget" ? (
               <button
                 type="button"
                 onClick={() => void handleTogglePageWidget()}
@@ -693,23 +951,55 @@ export function WeatherWidgetApp() {
               <button
                 type="button"
                 onClick={() => void handleTogglePin()}
-                title={pipWindow ? "Unpin back to window" : "Stick on top of everything"}
-                aria-label={pipWindow ? "Unpin back to window" : "Stick on top of everything"}
+                title={
+                  isDesktopWidget
+                    ? settings.alwaysOnTop
+                      ? "Disable always on top"
+                      : "Always on top"
+                    : pipWindow
+                      ? "Unpin back to window"
+                      : "Stick on top of everything"
+                }
+                aria-label="Toggle always on top"
                 className="chatcn-focus inline-flex size-6 cursor-pointer items-center justify-center rounded-full backdrop-blur-[2px] transition-transform active:scale-95"
                 style={{
-                  backgroundColor: pipWindow
+                  backgroundColor: (isDesktopWidget ? settings.alwaysOnTop : Boolean(pipWindow))
                     ? metrics.ink3
                     : `color-mix(in srgb, ${metrics.ink0} 52%, transparent)`,
-                  color: pipWindow ? metrics.ink0 : metrics.ink3,
+                  color: (isDesktopWidget ? settings.alwaysOnTop : Boolean(pipWindow))
+                    ? metrics.ink0
+                    : metrics.ink3,
                 }}
               >
-                {pipWindow ? <PinOff className="size-3" /> : <Pin className="size-3" />}
+                {(isDesktopWidget ? settings.alwaysOnTop : Boolean(pipWindow)) ? (
+                  <PinOff className="size-3" />
+                ) : (
+                  <Pin className="size-3" />
+                )}
+              </button>
+            ) : null}
+
+            {isDesktopWidget ? (
+              <button
+                type="button"
+                onClick={handleToggleLockDesktop}
+                title={settings.lockPosition ? "Unlock position" : "Lock position"}
+                aria-label="Toggle lock position"
+                className="chatcn-focus inline-flex size-6 cursor-pointer items-center justify-center rounded-full backdrop-blur-[2px] transition-transform active:scale-95"
+                style={{
+                  backgroundColor: settings.lockPosition
+                    ? metrics.ink3
+                    : `color-mix(in srgb, ${metrics.ink0} 52%, transparent)`,
+                  color: settings.lockPosition ? metrics.ink0 : metrics.ink3,
+                }}
+              >
+                {settings.lockPosition ? <Lock className="size-3" /> : <Unlock className="size-3" />}
               </button>
             ) : null}
 
             <button
               type="button"
-              onClick={() => setSettingsOpen(true)}
+              onClick={handleOpenSettings}
               title="Settings"
               aria-label="Open settings"
               className="chatcn-focus inline-flex size-6 cursor-pointer items-center justify-center rounded-full backdrop-blur-[2px] transition-transform active:scale-95"
@@ -720,6 +1010,22 @@ export function WeatherWidgetApp() {
             >
               <SlidersHorizontal className="size-3" />
             </button>
+
+            {isDesktopWidget ? (
+              <button
+                type="button"
+                onClick={() => void desktopHideToTray()}
+                title="Hide to tray"
+                aria-label="Hide to tray"
+                className="chatcn-focus inline-flex size-6 cursor-pointer items-center justify-center rounded-full backdrop-blur-[2px] transition-transform active:scale-95"
+                style={{
+                  backgroundColor: `color-mix(in srgb, ${metrics.ink0} 52%, transparent)`,
+                  color: metrics.ink3,
+                }}
+              >
+                <EyeOff className="size-3" />
+              </button>
+            ) : null}
 
             {viewMode === "widget" ? (
               <button
@@ -737,6 +1043,12 @@ export function WeatherWidgetApp() {
               </button>
             ) : null}
           </div>
+        </div>
+      ) : null}
+
+      {resizingWidth !== null ? (
+        <div className="pointer-events-none absolute top-7 left-1/2 z-20 -translate-x-1/2 rounded-full border border-chatcn-border bg-chatcn-card/90 px-2 py-0.5 chatcn-text-12 tabular-nums text-chatcn-fg shadow-chatcn-sm">
+          {resizingWidth} px
         </div>
       ) : null}
 
@@ -762,7 +1074,7 @@ export function WeatherWidgetApp() {
       ) : null}
 
       {notice ? (
-        <div className="absolute right-3 bottom-3 left-3 z-20 flex items-center justify-between gap-2 rounded-chatcn-md border border-chatcn-border bg-chatcn-card/95 px-2.5 py-1.5 chatcn-text-12 text-chatcn-fg shadow-chatcn-md backdrop-blur-sm">
+        <div className="absolute right-5 bottom-5 left-5 z-20 flex items-center justify-between gap-2 rounded-chatcn-md border border-chatcn-border bg-chatcn-card/95 px-2.5 py-1.5 chatcn-text-12 text-chatcn-fg shadow-chatcn-md backdrop-blur-sm">
           <span>{notice}</span>
           <button type="button" onClick={() => setNotice(null)} className="font-medium opacity-70 hover:opacity-100">
             ×
@@ -796,6 +1108,7 @@ export function WeatherWidgetApp() {
           onApplyBounds={handleApplyBounds}
           onResetBounds={handleResetBounds}
           onResetAll={handleResetAll}
+          onWipeLocalData={handleWipeLocalData}
         />
       ) : null}
     </div>

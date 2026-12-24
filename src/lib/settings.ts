@@ -1,3 +1,9 @@
+function isTauriRuntime(): boolean {
+  return typeof window !== "undefined" && "__TAURI_INTERNALS__" in window
+}
+
+const getPlatform = () => import("@/lib/platform")
+
 export type WeatherCondition =
   | "clear"
   | "partly-cloudy"
@@ -19,6 +25,15 @@ export interface WindowBounds {
   top: number
   width: number
   height: number
+}
+
+export interface DesktopBounds {
+  x: number
+  y: number
+  width: number
+  height: number
+  scaleFactor: number
+  monitorName?: string | null
 }
 
 export interface WidgetPosition {
@@ -80,16 +95,21 @@ export interface AppSettings {
   theme: ThemePreference
   /** Matches PixelWeather `ground` prop. Default false so there is no outer colored box. */
   showGround: boolean
-  /** Borderless floating widget injected over web pages with true transparency & dithered shadow. */
+  /** Extension-only borderless floating widget over web pages. */
   pageWidgetEnabled: boolean
   pageWidgetPos: WidgetPosition | null
-  /** Card width in px for the borderless page widget. */
   pageWidgetWidth: number
-  /** "always-on-top" opens Document PiP window; "normal" uses a detached popup window that other windows can cover. */
+  /** Extension-only window stacking mode. */
   windowStacking: WindowStacking
-  /** Automatically open the floating window when the browser launches. */
+  /** Desktop-specific flags. */
+  alwaysOnTop: boolean
+  lockPosition: boolean
+  clickThrough: boolean
+  desktopCardWidth: number
+  savedDesktopBounds: DesktopBounds | null
+  /** Auto-start on browser launch (extension) or Windows login (desktop). */
   autoStart: boolean
-  /** Automatically save & restore the floating window's previous position and size. */
+  /** Automatically save & restore previous position and size. */
   rememberPosition: boolean
   savedBounds: WindowBounds | null
   manualWeather: ManualWeather
@@ -128,6 +148,11 @@ export const DEFAULT_SETTINGS: AppSettings = {
   pageWidgetPos: null,
   pageWidgetWidth: 320,
   windowStacking: "normal",
+  alwaysOnTop: false,
+  lockPosition: false,
+  clickThrough: false,
+  desktopCardWidth: 320,
+  savedDesktopBounds: null,
   autoStart: false,
   rememberPosition: true,
   savedBounds: null,
@@ -210,7 +235,7 @@ function normalizePos(pos: Partial<WidgetPosition> | null | undefined): WidgetPo
   return { x: Math.round(pos.x), y: Math.round(pos.y) }
 }
 
-function mergeSettings(raw: Partial<AppSettings> | undefined): AppSettings {
+function mergeSettings(raw: Partial<AppSettings> | undefined | null): AppSettings {
   if (!raw || typeof raw !== "object") return { ...DEFAULT_SETTINGS }
   const isV1 = typeof raw.settingsVersion !== "number" || raw.settingsVersion < SETTINGS_VERSION
   return {
@@ -222,6 +247,10 @@ function mergeSettings(raw: Partial<AppSettings> | undefined): AppSettings {
       typeof raw.pageWidgetWidth === "number" && Number.isFinite(raw.pageWidgetWidth)
         ? Math.min(460, Math.max(224, Math.round(raw.pageWidgetWidth)))
         : DEFAULT_SETTINGS.pageWidgetWidth,
+    desktopCardWidth:
+      typeof raw.desktopCardWidth === "number" && Number.isFinite(raw.desktopCardWidth)
+        ? Math.min(483, Math.max(224, Math.round(raw.desktopCardWidth)))
+        : DEFAULT_SETTINGS.desktopCardWidth,
     pageWidgetPos: normalizePos(raw.pageWidgetPos),
     manualLocation: {
       ...DEFAULT_SETTINGS.manualLocation,
@@ -237,6 +266,11 @@ function mergeSettings(raw: Partial<AppSettings> | undefined): AppSettings {
 }
 
 export async function loadSettings(): Promise<AppSettings> {
+  if (isTauriRuntime()) {
+    const { tauriStoreGet } = await getPlatform()
+    const raw = await tauriStoreGet<Partial<AppSettings>>("settings", SETTINGS_KEY)
+    return mergeSettings(raw)
+  }
   if (hasChromeStorage()) {
     const result = await chrome.storage.local.get(SETTINGS_KEY)
     const raw = result[SETTINGS_KEY] as Partial<AppSettings> | undefined
@@ -256,6 +290,11 @@ export async function loadSettings(): Promise<AppSettings> {
 
 export async function saveSettings(settings: AppSettings): Promise<void> {
   const payload = { ...settings, settingsVersion: SETTINGS_VERSION }
+  if (isTauriRuntime()) {
+    const { tauriStoreSet } = await getPlatform()
+    await tauriStoreSet("settings", SETTINGS_KEY, payload)
+    return
+  }
   if (hasChromeStorage()) {
     await chrome.storage.local.set({ [SETTINGS_KEY]: payload })
     return
@@ -284,6 +323,11 @@ export async function patchSettings(patch: Partial<AppSettings>): Promise<AppSet
 }
 
 export async function loadCachedForecast(): Promise<CachedForecast | null> {
+  if (isTauriRuntime()) {
+    const { tauriStoreGet } = await getPlatform()
+    const cached = await tauriStoreGet<CachedForecast>("forecast", CACHE_KEY)
+    return cached && Array.isArray(cached.hourly) && cached.hourly.length >= 24 ? cached : null
+  }
   if (hasChromeStorage()) {
     const result = await chrome.storage.local.get(CACHE_KEY)
     const cached = result[CACHE_KEY] as CachedForecast | undefined
@@ -300,6 +344,11 @@ export async function loadCachedForecast(): Promise<CachedForecast | null> {
 }
 
 export async function saveCachedForecast(forecast: CachedForecast | null): Promise<void> {
+  if (isTauriRuntime()) {
+    const { tauriStoreSet } = await getPlatform()
+    await tauriStoreSet("forecast", CACHE_KEY, forecast)
+    return
+  }
   if (hasChromeStorage()) {
     if (forecast) {
       await chrome.storage.local.set({ [CACHE_KEY]: forecast })
@@ -319,7 +368,46 @@ export async function saveCachedForecast(forecast: CachedForecast | null): Promi
   }
 }
 
+export async function wipeAllLocalData(): Promise<void> {
+  if (isTauriRuntime()) {
+    const { desktopWipeLocalData } = await getPlatform()
+    await desktopWipeLocalData()
+    return
+  }
+  if (hasChromeStorage()) {
+    await chrome.storage.local.remove([SETTINGS_KEY, CACHE_KEY, FLOATING_WINDOW_ID_KEY])
+    return
+  }
+  try {
+    localStorage.removeItem(SETTINGS_KEY)
+    localStorage.removeItem(CACHE_KEY)
+  } catch {
+    // Ignore storage errors.
+  }
+}
+
 export function subscribeSettings(onChange: (settings: AppSettings) => void): () => void {
+  if (isTauriRuntime()) {
+    let cleanup = () => {}
+    let cancelled = false
+    void getPlatform().then(({ tauriSubscribe }) => {
+      if (cancelled) return
+      const unsubUpdate = tauriSubscribe<Partial<AppSettings> | null>("settings-updated", (raw) => {
+        onChange(mergeSettings(raw))
+      })
+      const unsubWipe = tauriSubscribe<boolean>("local-data-wiped", () => {
+        onChange({ ...DEFAULT_SETTINGS })
+      })
+      cleanup = () => {
+        unsubUpdate()
+        unsubWipe()
+      }
+    })
+    return () => {
+      cancelled = true
+      cleanup()
+    }
+  }
   if (hasChromeStorage()) {
     const listener = (
       changes: { [key: string]: chrome.storage.StorageChange },
@@ -344,6 +432,27 @@ export function subscribeSettings(onChange: (settings: AppSettings) => void): ()
 }
 
 export function subscribeCachedForecast(onChange: (forecast: CachedForecast | null) => void): () => void {
+  if (isTauriRuntime()) {
+    let cleanup = () => {}
+    let cancelled = false
+    void getPlatform().then(({ tauriSubscribe }) => {
+      if (cancelled) return
+      const unsubUpdate = tauriSubscribe<CachedForecast | null>("forecast-updated", (next) => {
+        onChange(next && Array.isArray(next.hourly) && next.hourly.length >= 24 ? next : null)
+      })
+      const unsubWipe = tauriSubscribe<boolean>("local-data-wiped", () => {
+        onChange(null)
+      })
+      cleanup = () => {
+        unsubUpdate()
+        unsubWipe()
+      }
+    })
+    return () => {
+      cancelled = true
+      cleanup()
+    }
+  }
   if (hasChromeStorage()) {
     const listener = (
       changes: { [key: string]: chrome.storage.StorageChange },

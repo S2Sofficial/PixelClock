@@ -1,16 +1,25 @@
 {
   "name": "minimal-clock-pixel-weather",
   "private": true,
-  "version": "1.0.0",
+  "version": "1.1.0",
   "type": "module",
   "scripts": {
     "dev": "vite",
+    "dev:desktop": "tauri dev",
+    "dev:ext": "vite --config vite.extension.config.ts",
     "build": "tsc -b && vite build",
+    "build:ext": "tsc -b && vite build --config vite.extension.config.ts",
+    "build:desktop": "tauri build",
+    "tauri": "tauri",
     "typecheck": "tsc -b --noEmit",
     "preview": "vite preview"
   },
   "dependencies": {
     "@fontsource/hedvig-letters-sans": "^5.2.7",
+    "@tauri-apps/api": "^2.5.0",
+    "@tauri-apps/plugin-autostart": "^2.3.0",
+    "@tauri-apps/plugin-global-shortcut": "^2.2.0",
+    "@tauri-apps/plugin-store": "^2.2.0",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
     "cn": "^0.5.2",
@@ -21,6 +30,7 @@
   },
   "devDependencies": {
     "@tailwindcss/vite": "^4.1.11",
+    "@tauri-apps/cli": "^2.5.0",
     "@types/chrome": "^0.0.323",
     "@types/node": "^22.15.29",
     "@types/react": "^19.1.8",

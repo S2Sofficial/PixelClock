@@ -28,6 +28,7 @@ body {
   max-width: min(483px, calc(100vh * 0.9718));
 }
 
-[data-mode="widget"] [data-slot="pixel-weather"][data-ground="false"] [data-slot="pixel-weather-card"] {
+[data-mode="widget"] [data-slot="pixel-weather"][data-ground="false"] [data-slot="pixel-weather-card"],
+[data-mode="desktop"] [data-slot="pixel-weather"][data-ground="false"] [data-slot="pixel-weather-card"] {
   max-width: min(483px, calc((100vh - 36px) * 0.9718));
 }

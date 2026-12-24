@@ -11,24 +11,14 @@ export default defineConfig({
     },
   },
   base: "./",
+  publicDir: false,
+  clearScreen: false,
+  server: {
+    port: 1420,
+    strictPort: true,
+  },
   build: {
     outDir: "dist",
     emptyOutDir: true,
-    rollupOptions: {
-      input: {
-        index: path.resolve(__dirname, "index.html"),
-        background: path.resolve(__dirname, "src/background.ts"),
-        content: path.resolve(__dirname, "src/content.ts"),
-      },
-      output: {
-        entryFileNames: (chunkInfo) => {
-          if (chunkInfo.name === "background") return "background.js"
-          if (chunkInfo.name === "content") return "content.js"
-          return "assets/[name]-[hash].js"
-        },
-        chunkFileNames: "assets/[name]-[hash].js",
-        assetFileNames: "assets/[name]-[hash][extname]",
-      },
-    },
   },
 })

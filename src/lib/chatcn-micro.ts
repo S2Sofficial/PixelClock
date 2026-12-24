@@ -193,18 +193,20 @@ export function createFrameLoop(el: Element, tick: (now: number) => boolean): Fr
   const win = el.ownerDocument.defaultView ?? window
   const run = (now: number) => {
     frame = 0
-    if (stopped) return
+    if (stopped || el.ownerDocument.hidden) return
     const moving = tick(now)
-    if (stopped || !visible) return
+    if (stopped || !visible || el.ownerDocument.hidden) return
     if (moving || now < awakeUntil) frame = win.requestAnimationFrame(run)
     else
       timer = win.setTimeout(() => {
         timer = 0
-        if (!frame && visible && !stopped) frame = win.requestAnimationFrame(run)
+        if (!frame && visible && !stopped && !el.ownerDocument.hidden) {
+          frame = win.requestAnimationFrame(run)
+        }
       }, 1000)
   }
   const wake = () => {
-    if (stopped) return
+    if (stopped || el.ownerDocument.hidden) return
     // Long enough for a new target to turn into speed before the first "still moving?" counts.
     awakeUntil = win.performance.now() + 200
     if (frame || !visible) return
@@ -212,6 +214,17 @@ export function createFrameLoop(el: Element, tick: (now: number) => boolean): Fr
     timer = 0
     frame = win.requestAnimationFrame(run)
   }
+  const onVis = () => {
+    if (el.ownerDocument.hidden) {
+      win.cancelAnimationFrame(frame)
+      win.clearTimeout(timer)
+      frame = 0
+      timer = 0
+    } else {
+      wake()
+    }
+  }
+  el.ownerDocument.addEventListener("visibilitychange", onVis)
   const seen =
     typeof IntersectionObserver === "undefined"
       ? null
@@ -239,6 +252,7 @@ export function createFrameLoop(el: Element, tick: (now: number) => boolean): Fr
       stopped = true
       win.cancelAnimationFrame(frame)
       win.clearTimeout(timer)
+      el.ownerDocument.removeEventListener("visibilitychange", onVis)
       seen?.disconnect()
       for (const type of WAKERS) root.removeEventListener(type, wake)
     },
