@@ -44,6 +44,7 @@ import {
   applyLogicalTempWeather,
   type AppSettings,
   type CachedForecast,
+  type DisplayFocusMode,
   type ThemePreference,
   type WeatherCondition,
   type WindowBounds,
@@ -175,6 +176,10 @@ interface SettingsDrawerProps {
 
 const INPUT_CLASS =
   "chatcn-focus h-7 w-full rounded-chatcn-sm border border-chatcn-border bg-chatcn-surface px-2 chatcn-text-12 text-chatcn-fg placeholder:text-chatcn-fg-faint"
+
+const IS_MAC =
+  typeof navigator !== "undefined" &&
+  /mac|iphone|ipad|ipod/i.test(navigator.platform || navigator.userAgent || "")
 
 export function SettingsDrawer({
   settings,
@@ -757,7 +762,11 @@ export function SettingsDrawer({
             <>
               <ToggleRow
                 label="Always on top"
-                description="Keep the floating widget above all other Windows apps."
+                description={
+                  IS_MAC
+                    ? "Keep the floating widget above other macOS windows and Spaces."
+                    : "Keep the floating widget above all other Windows apps."
+                }
                 checked={settings.alwaysOnTop}
                 onChange={(checked) => {
                   onUpdate({ alwaysOnTop: checked })
@@ -776,8 +785,12 @@ export function SettingsDrawer({
               />
 
               <ToggleRow
-                label="Click-through mode (Ctrl+Alt+W)"
-                description="Let mouse clicks pass through to apps underneath. Press Ctrl+Alt+W or use Tray to restore."
+                label={IS_MAC ? "Click-through mode (Ctrl+Opt+W)" : "Click-through mode (Ctrl+Alt+W)"}
+                description={
+                  IS_MAC
+                    ? "Let clicks pass through to apps underneath. Press Ctrl+Opt+W or use Menu Bar to restore."
+                    : "Let mouse clicks pass through to apps underneath. Press Ctrl+Alt+W or use Tray to restore."
+                }
                 checked={settings.clickThrough}
                 onChange={(checked) => {
                   onUpdate({ clickThrough: checked })
@@ -786,8 +799,12 @@ export function SettingsDrawer({
               />
 
               <ToggleRow
-                label="Auto-start on Windows login"
-                description="Adds a per-user startup entry (no admin rights needed)."
+                label={IS_MAC ? "Auto-start on macOS login" : "Auto-start on Windows login"}
+                description={
+                  IS_MAC
+                    ? "Registers a per-user LaunchAgent in Login Items (no admin rights needed)."
+                    : "Adds a per-user startup entry (no admin rights needed)."
+                }
                 checked={settings.autoStart}
                 onChange={(checked) => {
                   onUpdate({ autoStart: checked })
@@ -827,7 +844,9 @@ export function SettingsDrawer({
                   aria-label="Desktop widget size"
                 />
                 <div className="chatcn-text-12 text-chatcn-fg-subtle">
-                  Move anytime via top drag pill, Alt+Drag, or right-click menu.
+                  {IS_MAC
+                    ? "Move anytime via top drag pill, Option+Drag, or right-click menu."
+                    : "Move anytime via top drag pill, Alt+Drag, or right-click menu."}
                 </div>
               </div>
 
@@ -839,7 +858,7 @@ export function SettingsDrawer({
                   className="flex-1"
                 >
                   <EyeOff />
-                  Hide to tray
+                  {IS_MAC ? "Hide to menu bar" : "Hide to tray"}
                 </Button>
                 <Button
                   size="sm"
@@ -1079,6 +1098,50 @@ export function SettingsDrawer({
             </div>
 
             <div className="space-y-1.5 px-1">
+              <div className="chatcn-text-12 font-medium text-chatcn-fg-muted">Display focus mode</div>
+              <Segmented
+                ariaLabel="Display focus mode"
+                value={settings.displayFocus}
+                onChange={(displayFocus: DisplayFocusMode) => onUpdate({ displayFocus })}
+                options={[
+                  { value: "weather", label: "Weather focus" },
+                  { value: "clock", label: "Clock focus" },
+                ]}
+              />
+            </div>
+
+            <div className="space-y-2 rounded-chatcn-lg border border-chatcn-border bg-chatcn-inset p-2.5">
+              <div className="flex items-center justify-between">
+                <span className="chatcn-text-12 font-medium text-chatcn-fg-muted">
+                  Widget opacity
+                </span>
+                <span className="chatcn-text-12 tabular-nums text-chatcn-fg">
+                  {settings.widgetOpacity}%{" "}
+                  <span className="text-chatcn-fg-subtle">
+                    ({settings.widgetOpacity === 100
+                      ? "Opaque"
+                      : settings.widgetOpacity === 0
+                        ? "Transparent"
+                        : "Translucent"})
+                  </span>
+                </span>
+              </div>
+              <input
+                type="range"
+                min={0}
+                max={100}
+                step={5}
+                value={settings.widgetOpacity}
+                onChange={(e) => onUpdate({ widgetOpacity: Number(e.target.value) })}
+                className="w-full accent-neutral-900 dark:accent-neutral-100"
+                aria-label="Widget opacity"
+              />
+              <div className="chatcn-text-12 text-chatcn-fg-subtle">
+                0% is fully transparent; 100% is solid opaque. Settings always stays readable.
+              </div>
+            </div>
+
+            <div className="space-y-1.5 px-1">
               <div className="chatcn-text-12 font-medium text-chatcn-fg-muted">Appearance</div>
               <Segmented
                 ariaLabel="Settings theme appearance"
@@ -1275,7 +1338,9 @@ export function SettingsDrawer({
 
       <div className="border-t border-chatcn-border px-3 py-1.5 chatcn-text-12 text-chatcn-fg-subtle">
         {isDesktop
-          ? "Zero telemetry. Settings stored locally in %APPDATA%\\dev.minimalclock.pixelweather."
+          ? IS_MAC
+            ? "Zero telemetry. Local files stored in ~/Library/Application Support/dev.minimalclock.pixelweather."
+            : "Zero telemetry. Settings stored locally in %APPDATA%\\dev.minimalclock.pixelweather."
           : "All preferences and cached forecasts stay locally in your browser."}
       </div>
     </div>

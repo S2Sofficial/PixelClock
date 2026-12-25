@@ -19,11 +19,11 @@ export interface DesktopUpdateHandle {
 }
 
 export async function desktopGetAppVersion(): Promise<string> {
-  if (!isTauriRuntime()) return "1.2.0-beta.1"
+  if (!isTauriRuntime()) return "1.2.0-beta.2"
   try {
     return await getVersion()
   } catch {
-    return "1.2.0-beta.1"
+    return "1.2.0-beta.2"
   }
 }
 
@@ -100,7 +100,12 @@ export async function tauriStoreSet<T>(
 }
 
 export function tauriSubscribe<T>(
-  eventName: "settings-updated" | "forecast-updated" | "click-through-toggled" | "local-data-wiped",
+  eventName:
+    | "settings-updated"
+    | "forecast-updated"
+    | "click-through-toggled"
+    | "local-data-wiped"
+    | "widget-hidden",
   handler: (payload: T) => void,
 ): () => void {
   if (!isTauriRuntime()) return () => {}

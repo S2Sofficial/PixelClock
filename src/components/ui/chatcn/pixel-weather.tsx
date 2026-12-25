@@ -6,6 +6,9 @@ import { clamp, createFrameLoop, lerp, useFrameLoop, useReducedMotion } from "@/
 import {
   CH,
   type Clock,
+  CLOCK_DIGIT_H,
+  CLOCK_DIGIT_W,
+  CLOCK_DIGITS,
   CW,
   conditionLabel,
   createDay,
@@ -49,6 +52,16 @@ interface PixelWeatherProps extends Omit<React.ComponentProps<"div">, "children"
   ground?: boolean
   /** Active modular pixel scene panel ID (defaults to classic lake cottage). */
   sceneId?: string
+  /** Emphasizes either temperature (default) or oversized pixel clock (`HH:MM`). */
+  focusMode?: "weather" | "clock"
+  /** Clock string ("9:15" or "21:15") rendered in hero pixel numerals when focusMode="clock". */
+  clockHours?: string
+  /** Optional AM/PM indicator displayed beside hero clock in 12-hour Clock Focus mode. */
+  clockMeridiem?: string
+  /** Optional ":ss" seconds suffix shown in Clock Focus mode when enabled. */
+  clockSeconds?: string
+  /** Pauses canvas rendering when desktop widget is hidden to tray/menu bar. */
+  paused?: boolean
   loading?: boolean
   /** What went wrong and how to fix it, in place of the forecast. */
   error?: string
@@ -202,6 +215,69 @@ function drawTemperature(idx: Uint8Array, value: number) {
   })
 }
 
+/** Crisp pixel clock (`HH:MM`) drawn on the upper-right sky in Clock Focus mode. */
+function drawPixelClock(idx: Uint8Array, clockHours: string) {
+  const digits = clockHours.trim() || "12:00"
+  const gap = 3
+  const colonW = 4
+  let totalW = 0
+  for (let i = 0; i < digits.length; i++) {
+    const ch = digits[i]
+    if (ch === ":") totalW += colonW + gap
+    else if (ch >= "0" && ch <= "9") totalW += CLOCK_DIGIT_W + gap
+  }
+  totalW = Math.max(0, totalW - gap)
+  const startX = CW - 10 * K - totalW
+  const startY = 8 * K
+
+  const paint = (set: (idxPos: number, ink: number) => void) => {
+    for (let pass = 0; pass < 2; pass++) {
+      const shift = pass ? 0 : DROP
+      let cursorX = startX
+      for (let i = 0; i < digits.length; i++) {
+        const ch = digits[i]
+        if (ch === ":") {
+          const cx = cursorX
+          for (const dotY of [startY + 5 * K, startY + 13 * K]) {
+            for (let dy = 0; dy < 2 * K; dy++) {
+              for (let dx = 0; dx < colonW; dx++) {
+                const px = cx + dx + shift
+                const py = dotY + dy + shift
+                if (px >= 0 && px < CW && py >= 0 && py < SH) set(py * CW + px, pass * 3)
+              }
+            }
+          }
+          cursorX += colonW + gap
+        } else if (ch >= "0" && ch <= "9") {
+          const glyph = CLOCK_DIGITS[Number(ch)] as Uint8Array
+          for (let gy = 0; gy < CLOCK_DIGIT_H; gy++) {
+            for (let gx = 0; gx < CLOCK_DIGIT_W; gx++) {
+              if (!glyph[gy * CLOCK_DIGIT_W + gx]) continue
+              const px = cursorX + gx + shift
+              const py = startY + gy + shift
+              if (px >= 0 && px < CW && py >= 0 && py < SH) set(py * CW + px, pass * 3)
+            }
+          }
+          cursorX += CLOCK_DIGIT_W + gap
+        }
+      }
+    }
+  }
+
+  // Push bright sky/sun pixels back slightly behind digits so clock numerals always stay crisp.
+  paint((i, ink) => {
+    if (ink === 0) return
+    for (let y = -3; y <= 3; y++)
+      for (let x = -3; x <= 3; x++) {
+        const k = i + y * CW + x
+        if (k >= 0 && k < idx.length && x * x + y * y < 12 && idx[k] === 3) idx[k] = 1
+      }
+  })
+  paint((i, ink) => {
+    idx[i] = ink
+  })
+}
+
 /** The hours as bars, with the sun, the moon, a drop or a flake riding over them. */
 function drawStrip(
   idx: Uint8Array,
@@ -297,6 +373,11 @@ function PixelWeather({
   clock = 12,
   ground = true,
   sceneId,
+  focusMode = "weather",
+  clockHours = "12:00",
+  clockMeridiem = "",
+  clockSeconds = "",
+  paused = false,
   loading = false,
   error,
   onRetry,
@@ -338,13 +419,30 @@ function PixelWeather({
     reduced,
     ground,
     sceneId,
+    focusMode,
+    clockHours,
+    paused,
     onHourChange,
   })
-  live.current = { key, day, waiting, empty: !!failed, clock, unit, reduced, ground, sceneId, onHourChange }
+  live.current = {
+    key,
+    day,
+    waiting,
+    empty: !!failed,
+    clock,
+    unit,
+    reduced,
+    ground,
+    sceneId,
+    focusMode,
+    clockHours,
+    paused,
+    onHourChange,
+  }
 
   React.useEffect(() => {
-    loopRef.current?.wake()
-  }, [sceneId])
+    if (!paused) loopRef.current?.wake()
+  }, [sceneId, focusMode, clockHours, paused])
 
   const [motion] = React.useState(() => ({
     h: first.h,
@@ -432,7 +530,11 @@ function PixelWeather({
 
     const tick = (now: number): boolean => {
       const s = motion
-      const { day: d, waiting: idle, clock: c, unit: u, reduced: still } = live.current
+      const { day: d, waiting: idle, clock: c, unit: u, reduced: still, paused: isPaused } = live.current
+      if (isPaused) {
+        last = now
+        return false
+      }
       owed += Math.min(0.06, Math.max(0, now - last) / 1000)
       last = now
       const held = s.mode === "drag"
@@ -484,13 +586,16 @@ function PixelWeather({
       const dpr = Math.min(4, window.devicePixelRatio || 1)
       const scale = box.cell * dpr
       const shake = Math.min(since, 1100)
-      const sign = `${live.current.key}|${live.current.sceneId ?? ""}|${h}|${t}|${rainT}|${flash}|${shake}|${s.temp}|${s.press}|${scale}|${idle}|${live.current.empty}`
+      const sign = `${live.current.key}|${live.current.sceneId ?? ""}|${live.current.focusMode}|${live.current.focusMode === "clock" ? live.current.clockHours : ""}|${h}|${t}|${rainT}|${flash}|${shake}|${s.temp}|${s.press}|${scale}|${idle}|${live.current.empty}`
       if (sign !== drawn) {
         drawn = sign
         const P = paletteAt(d, h)
         const { idx } = scene
         scene.render(d, P, { h, t, rainT, flash, bolt: since < 400, sceneId: live.current.sceneId })
-        if (!idle) drawTemperature(idx, s.temp)
+        if (!idle) {
+          if (live.current.focusMode === "clock") drawPixelClock(idx, live.current.clockHours)
+          else drawTemperature(idx, s.temp)
+        }
         if (!live.current.empty)
           drawStrip(idx, d, h, { press: s.press, since: shake, waiting: idle })
 
@@ -584,11 +689,12 @@ function PixelWeather({
         const temp = Math.round(d.temp(clamp(Math.round(h), 0, d.last)))
         const degrees = `${temp} degrees ${u === "F" ? "Fahrenheit" : "Celsius"}`
         const words = `${hours}, ${degrees}, ${sky}`
+        const displayCondition = live.current.focusMode === "clock" ? `${temp}°${u} · ${sky}` : sky
         const place = conditionRef.current
-        if (words !== said || !label.textContent || place?.textContent !== sky) {
+        if (words !== said || !label.textContent || place?.textContent !== displayCondition) {
           said = words
           label.textContent = hours
-          if (place) place.textContent = sky
+          if (place) place.textContent = displayCondition
           slider.setAttribute("aria-valuenow", String(clamp(Math.round(h), 0, d.last)))
           slider.setAttribute("aria-valuetext", words)
         }
@@ -600,7 +706,7 @@ function PixelWeather({
         said = label.textContent = ""
         slider.removeAttribute("aria-valuetext")
       }
-      return !still
+      return !still && !isPaused
     }
 
     measure()
@@ -755,26 +861,63 @@ function PixelWeather({
           style={{
             left: "7.04%",
             top: "4.83%",
-            maxWidth: waiting ? "86%" : "42%",
+            maxWidth: waiting ? "86%" : focusMode === "clock" ? "44%" : "42%",
             textShadow: Array(4).fill("0 0 0.18em var(--pixel-sky)").join(),
           }}
         >
-          <div
-            className="truncate tracking-[-0.012em]"
-            style={{ fontSize: cq(25, 15), lineHeight: 1.12 }}
-          >
-            {location}
-          </div>
-          <div
-            ref={conditionRef}
-            className={failed ? "text-pretty" : "truncate"}
-            style={{ fontSize: cq(17, 12), lineHeight: 1.41, marginTop: cq(2) }}
-            key={waiting ? "waiting" : "forecast"}
-            role={failed ? "alert" : undefined}
-          >
-            {failed ?? (loading ? "Loading the forecast…" : conditionLabel(day, first.h, clock))}
-          </div>
+          {focusMode === "clock" && !waiting ? (
+            <>
+              <div
+                ref={conditionRef}
+                className="truncate tracking-[-0.01em]"
+                style={{ fontSize: cq(17, 12), lineHeight: 1.25 }}
+              >
+                {`${Math.round(day.temp(first.h))}°${unit} · ${conditionLabel(day, first.h, clock)}`}
+              </div>
+              {location && location !== `${clockHours}${clockMeridiem ? ` ${clockMeridiem}` : ""}` ? (
+                <div
+                  className="truncate opacity-85"
+                  style={{ fontSize: cq(14, 11), lineHeight: 1.3, marginTop: cq(2) }}
+                >
+                  {location}
+                </div>
+              ) : null}
+            </>
+          ) : (
+            <>
+              <div
+                className="truncate tracking-[-0.012em]"
+                style={{ fontSize: cq(25, 15), lineHeight: 1.12 }}
+              >
+                {location}
+              </div>
+              <div
+                ref={conditionRef}
+                className={failed ? "text-pretty" : "truncate"}
+                style={{ fontSize: cq(17, 12), lineHeight: 1.41, marginTop: cq(2) }}
+                key={waiting ? "waiting" : "forecast"}
+                role={failed ? "alert" : undefined}
+              >
+                {failed ?? (loading ? "Loading the forecast…" : conditionLabel(day, first.h, clock))}
+              </div>
+            </>
+          )}
         </div>
+        {focusMode === "clock" && !waiting && (clockMeridiem || clockSeconds) ? (
+          <div
+            className="pointer-events-none absolute flex items-center gap-1 uppercase tabular-nums opacity-90"
+            style={{
+              right: "7.2%",
+              top: "21.8%",
+              fontSize: cq(13, 10),
+              lineHeight: 1.1,
+              textShadow: Array(4).fill("0 0 0.18em var(--pixel-sky)").join(),
+            }}
+          >
+            {clockSeconds ? <span>{clockSeconds}</span> : null}
+            {clockMeridiem ? <span>{clockMeridiem}</span> : null}
+          </div>
+        ) : null}
         {failed ? (
           onRetry ? (
             <div className="absolute inset-x-0 bottom-0 grid h-[24%] place-items-center">

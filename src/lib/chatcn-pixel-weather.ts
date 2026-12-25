@@ -1341,6 +1341,22 @@ export const DIGITS = GLYPHS.map((glyph) => {
   for (const i of cut) b[i] = 0
   return b
 })
+
+/** Compact pixel numerals for Clock Focus mode (`HH:MM` fits cleanly on the sky right). */
+export const CLOCK_DIGIT_W = 10 * K
+export const CLOCK_DIGIT_H = 20 * K
+export const CLOCK_DIGITS = GLYPHS.map((glyph) => {
+  const E = 2 * K
+  const b = new Uint8Array(CLOCK_DIGIT_W * CLOCK_DIGIT_H)
+  for (const [mx, my] of glyph) {
+    const x0 = Math.round(mx * 2 * K)
+    const y0 = Math.round(my * 2 * K)
+    for (let y = y0; y < Math.min(CLOCK_DIGIT_H, y0 + E); y++)
+      for (let x = x0; x < Math.min(CLOCK_DIGIT_W, x0 + E); x++) b[y * CLOCK_DIGIT_W + x] = 1
+  }
+  return b
+})
+
 export const DEGREE_W = 11 * K
 export const DEGREE = Uint8Array.from({ length: DEGREE_W * DEGREE_W }, (_, i) => {
   const c = (DEGREE_W - 1) / 2

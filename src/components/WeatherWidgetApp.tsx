@@ -49,6 +49,7 @@ import {
   buildManualForecast,
   fetchLiveForecast,
   findNearestOfflineCity,
+  formatClockParts,
   formatCoords,
   formatLiveClock,
   getBrowserCoordinates,
@@ -99,6 +100,9 @@ const LIVE_CLOCK_TOP =
   "calc(4.83% + max(16.8px, 5.797cqw) + 0.414cqw + max(16.92px, 4.963cqw) + 2px)"
 
 const DARK_MEDIA = "(prefers-color-scheme: dark)"
+const IS_MAC =
+  typeof navigator !== "undefined" &&
+  /mac|iphone|ipad|ipod/i.test(navigator.platform || navigator.userAgent || "")
 
 function subscribeSystemDark(cb: () => void) {
   if (typeof window === "undefined" || !window.matchMedia) return () => {}
@@ -118,7 +122,11 @@ function useResolvedDark(theme: ThemePreference): boolean {
   return systemDark
 }
 
-function useLiveNow(timerHost: Window | null, onWake?: () => void): Date {
+function useLiveNow(
+  timerHost: Window | null,
+  showSeconds: boolean,
+  onWake?: () => void,
+): Date {
   const [now, setNow] = React.useState(() => new Date())
   const wakeRef = React.useRef(onWake)
   wakeRef.current = onWake
@@ -127,18 +135,30 @@ function useLiveNow(timerHost: Window | null, onWake?: () => void): Date {
     const host = timerHost ?? window
     let timeoutId: number
     let lastTickMs = Date.now()
+    let lastTzOffset = new Date().getTimezoneOffset()
+
+    const scheduleNext = (current: Date): number => {
+      if (showSeconds) {
+        return 1000 - current.getMilliseconds() + 20
+      }
+      // Align cleanly to the start of the next minute when seconds are hidden for low idle CPU.
+      return (60 - current.getSeconds()) * 1000 - current.getMilliseconds() + 40
+    }
 
     const tick = (triggerWakeIfJump: boolean) => {
       const current = new Date()
       const currentMs = current.getTime()
+      const currentTzOffset = current.getTimezoneOffset()
       const jump = Math.abs(currentMs - lastTickMs)
+      const tzChanged = currentTzOffset !== lastTzOffset
       lastTickMs = currentMs
+      lastTzOffset = currentTzOffset
       setNow(current)
-      if (triggerWakeIfJump && jump > 4000) {
+      const expectedStep = showSeconds ? 4000 : 65000
+      if (triggerWakeIfJump && (jump > expectedStep || tzChanged)) {
         wakeRef.current?.()
       }
-      const msToNextSecond = 1000 - current.getMilliseconds() + 20
-      timeoutId = host.setTimeout(() => tick(true), msToNextSecond)
+      timeoutId = host.setTimeout(() => tick(true), scheduleNext(current))
     }
 
     const onVisibilityOrFocus = () => {
@@ -149,8 +169,7 @@ function useLiveNow(timerHost: Window | null, onWake?: () => void): Date {
       }
     }
 
-    const msToNextSecond = 1000 - (Date.now() % 1000) + 20
-    timeoutId = host.setTimeout(() => tick(true), msToNextSecond)
+    timeoutId = host.setTimeout(() => tick(true), scheduleNext(new Date()))
     window.addEventListener("focus", onVisibilityOrFocus)
     document.addEventListener("visibilitychange", onVisibilityOrFocus)
     return () => {
@@ -158,7 +177,7 @@ function useLiveNow(timerHost: Window | null, onWake?: () => void): Date {
       window.removeEventListener("focus", onVisibilityOrFocus)
       document.removeEventListener("visibilitychange", onVisibilityOrFocus)
     }
-  }, [timerHost])
+  }, [timerHost, showSeconds])
   return now
 }
 
@@ -180,6 +199,7 @@ export function WeatherWidgetApp() {
   const [pipWindow, setPipWindow] = React.useState<DocumentPictureInPictureWindow | null>(null)
   const [notice, setNotice] = React.useState<string | null>(null)
   const [resizingWidth, setResizingWidth] = React.useState<number | null>(null)
+  const [desktopHidden, setDesktopHidden] = React.useState(false)
 
   const unpinningRef = React.useRef(false)
   const stageRef = React.useRef<HTMLDivElement>(null)
@@ -231,9 +251,17 @@ export function WeatherWidgetApp() {
 
   React.useEffect(() => {
     if (!isDesktopWidget) return
-    return tauriSubscribe<boolean>("click-through-toggled", (enabled) => {
-      showTempNotice(enabled ? "Click-through ON · Press Ctrl+Alt+W to restore" : "Click-through OFF")
+    const shortcutLabel = IS_MAC ? "Ctrl+Opt+W" : "Ctrl+Alt+W"
+    const unsubCt = tauriSubscribe<boolean>("click-through-toggled", (enabled) => {
+      showTempNotice(enabled ? `Click-through ON · Press ${shortcutLabel} to restore` : "Click-through OFF")
     })
+    const unsubHidden = tauriSubscribe<boolean>("widget-hidden", (hidden) => {
+      setDesktopHidden(Boolean(hidden))
+    })
+    return () => {
+      unsubCt()
+      unsubHidden()
+    }
   }, [isDesktopWidget, showTempNotice])
 
   React.useEffect(() => {
@@ -399,7 +427,7 @@ export function WeatherWidgetApp() {
     syncForecast,
   ])
 
-  const now = useLiveNow(pipWindow, handleSystemWake)
+  const now = useLiveNow(pipWindow, settings.showSeconds, handleSystemWake)
   const currentHour = now.getHours()
   const activeHour = manualHour ?? (settings.followCurrentTime ? currentHour : undefined)
 
@@ -530,6 +558,8 @@ export function WeatherWidgetApp() {
   const sunset = usingCachedLive && cachedForecast ? cachedForecast.sunset : manualCurve.sunset
 
   const liveClockText = formatLiveClock(now, settings.clock, settings.showSeconds)
+  const clockParts = formatClockParts(now, settings.clock, settings.showSeconds)
+  const isClockFocus = settings.displayFocus === "clock"
   const placeName = React.useMemo(() => {
     if (settings.provideLocation && settings.showLocationName) {
       if (usingCachedLive && cachedForecast?.locationName) return cachedForecast.locationName
@@ -551,8 +581,8 @@ export function WeatherWidgetApp() {
     cachedForecast,
   ])
 
-  const cardLocation = placeName || liveClockText
-  const showSecondaryClock = Boolean(placeName)
+  const cardLocation = isClockFocus ? placeName : placeName || liveClockText
+  const showSecondaryClock = !isClockFocus && Boolean(placeName)
   const isScrubbedAway = manualHour !== null && Math.round(manualHour) !== currentHour
 
   const activeScene = React.useMemo(() => {
@@ -822,73 +852,86 @@ export function WeatherWidgetApp() {
         fontFamily: '"Hedvig Letters Sans", ui-sans-serif, sans-serif',
       }}
     >
-      <PixelWeather
-        location={cardLocation}
-        hourly={hourlyData}
-        unit={settings.unit}
-        sunrise={sunrise}
-        sunset={sunset}
-        clock={settings.clock}
-        ground={effectiveGround}
-        sceneId={activeScene.scene.id}
-        data-ground={effectiveGround ? "true" : "false"}
-        hour={activeHour}
-        onHourChange={(h) => setManualHour(h)}
-        className={cn(
-          "h-full w-full",
-          effectiveGround ? "!px-[5%] !py-5 sm:!py-6" : "!p-0",
-        )}
-      />
+      <div
+        className="relative flex h-full w-full items-center justify-center transition-opacity duration-150"
+        style={{ opacity: Math.min(1, Math.max(0, settings.widgetOpacity / 100)) }}
+      >
+        <PixelWeather
+          location={cardLocation}
+          hourly={hourlyData}
+          unit={settings.unit}
+          sunrise={sunrise}
+          sunset={sunset}
+          clock={settings.clock}
+          ground={effectiveGround}
+          sceneId={activeScene.scene.id}
+          focusMode={settings.displayFocus}
+          clockHours={clockParts.hhmm}
+          clockMeridiem={clockParts.meridiem}
+          clockSeconds={clockParts.seconds}
+          paused={isDesktopWidget && desktopHidden}
+          data-ground={effectiveGround ? "true" : "false"}
+          hour={activeHour}
+          onHourChange={(h) => setManualHour(h)}
+          className={cn(
+            "h-full w-full",
+            effectiveGround ? "!px-[5%] !py-5 sm:!py-6" : "!p-0",
+          )}
+        />
 
-      {metrics.width > 0 ? (
-        <div
-          className="pointer-events-none absolute z-10"
-          style={
-            {
-              left: metrics.left,
-              top: metrics.top,
-              width: metrics.width,
-              height: metrics.height,
-              containerType: "inline-size",
-              color: metrics.ink3,
-              "--pixel-sky": metrics.sky,
-            } as React.CSSProperties
-          }
-        >
-          {showSecondaryClock ? (
-            <div
-              className="absolute tabular-nums tracking-[-0.01em] opacity-90"
-              style={{
-                left: "7.04%",
-                top: LIVE_CLOCK_TOP,
-                fontSize: "max(11px, 3.106cqw)",
-                lineHeight: 1.25,
-                textShadow: Array(4).fill("0 0 0.18em var(--pixel-sky)").join(),
-              }}
-            >
-              {liveClockText}
-            </div>
-          ) : null}
-
-          {/* Hover-only top drag pill on desktop widget (does not fight timeline scrubbing) */}
-          {isDesktopWidget && !settings.lockPosition ? (
-            <div
-              onMouseDown={(e) => {
-                if (e.button !== 0) return
-                e.preventDefault()
-                e.stopPropagation()
-                void desktopStartDragging()
-              }}
-              title="Drag to move widget (or Alt+Drag anywhere)"
-              className="pointer-events-auto absolute top-[6px] left-1/2 -translate-x-1/2 cursor-grab rounded-full px-2.5 py-0.5 text-[11px] leading-none tracking-[1px] opacity-0 backdrop-blur-[4px] transition-opacity duration-150 group-hover:opacity-85 active:cursor-grabbing"
-              style={{
-                backgroundColor: `color-mix(in srgb, ${metrics.ink0} 62%, transparent)`,
+        {metrics.width > 0 ? (
+          <div
+            className="pointer-events-none absolute z-10"
+            style={
+              {
+                left: metrics.left,
+                top: metrics.top,
+                width: metrics.width,
+                height: metrics.height,
+                containerType: "inline-size",
                 color: metrics.ink3,
-              }}
-            >
-              ⋮⋮
-            </div>
-          ) : null}
+                "--pixel-sky": metrics.sky,
+              } as React.CSSProperties
+            }
+          >
+            {showSecondaryClock ? (
+              <div
+                className="absolute tabular-nums tracking-[-0.01em] opacity-90"
+                style={{
+                  left: "7.04%",
+                  top: LIVE_CLOCK_TOP,
+                  fontSize: "max(11px, 3.106cqw)",
+                  lineHeight: 1.25,
+                  textShadow: Array(4).fill("0 0 0.18em var(--pixel-sky)").join(),
+                }}
+              >
+                {liveClockText}
+              </div>
+            ) : null}
+
+            {/* Hover-only top drag pill on desktop widget (does not fight timeline scrubbing) */}
+            {isDesktopWidget && !settings.lockPosition ? (
+              <div
+                onMouseDown={(e) => {
+                  if (e.button !== 0) return
+                  e.preventDefault()
+                  e.stopPropagation()
+                  void desktopStartDragging()
+                }}
+                title={
+                  IS_MAC
+                    ? "Drag to move widget (or Option+Drag anywhere)"
+                    : "Drag to move widget (or Alt+Drag anywhere)"
+                }
+                className="pointer-events-auto absolute top-[6px] left-1/2 -translate-x-1/2 cursor-grab rounded-full px-2.5 py-0.5 text-[11px] leading-none tracking-[1px] opacity-0 backdrop-blur-[4px] transition-opacity duration-150 group-hover:opacity-85 active:cursor-grabbing"
+                style={{
+                  backgroundColor: `color-mix(in srgb, ${metrics.ink0} 62%, transparent)`,
+                  color: metrics.ink3,
+                }}
+              >
+                ⋮⋮
+              </div>
+            ) : null}
 
           {/* Aspect-locked corner resize grip on desktop widget */}
           {isDesktopWidget && !settings.lockPosition ? (
@@ -1049,8 +1092,8 @@ export function WeatherWidgetApp() {
               <button
                 type="button"
                 onClick={() => void desktopHideToTray()}
-                title="Hide to tray"
-                aria-label="Hide to tray"
+                title={IS_MAC ? "Hide to menu bar" : "Hide to tray"}
+                aria-label={IS_MAC ? "Hide to menu bar" : "Hide to tray"}
                 className="chatcn-focus inline-flex size-6 cursor-pointer items-center justify-center rounded-full backdrop-blur-[2px] transition-transform active:scale-95"
                 style={{
                   backgroundColor: `color-mix(in srgb, ${metrics.ink0} 52%, transparent)`,
@@ -1079,6 +1122,7 @@ export function WeatherWidgetApp() {
           </div>
         </div>
       ) : null}
+      </div>
 
       {resizingWidth !== null ? (
         <div className="pointer-events-none absolute top-7 left-1/2 z-20 -translate-x-1/2 rounded-full border border-chatcn-border bg-chatcn-card/90 px-2 py-0.5 chatcn-text-12 tabular-nums text-chatcn-fg shadow-chatcn-sm">

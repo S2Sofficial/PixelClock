@@ -14,6 +14,16 @@ const SETTINGS_FILE: &str = "settings.json";
 const FORECAST_FILE: &str = "forecast.json";
 const SETTINGS_KEY: &str = "pixelWeatherSettings";
 
+#[cfg(target_os = "macos")]
+const CLICK_THROUGH_LABEL: &str = "Click-through (Ctrl+Opt+W)";
+#[cfg(not(target_os = "macos"))]
+const CLICK_THROUGH_LABEL: &str = "Click-through (Ctrl+Alt+W)";
+
+#[cfg(target_os = "macos")]
+const HIDE_MENU_LABEL: &str = "Hide to Menu Bar";
+#[cfg(not(target_os = "macos"))]
+const HIDE_MENU_LABEL: &str = "Hide to Tray";
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DesktopBounds {
@@ -81,14 +91,38 @@ fn sync_tray_checks(app: &AppHandle) {
     };
 }
 
+fn safe_work_area(m: &tauri::Monitor) -> (i32, i32, u32, u32) {
+    let work = m.work_area();
+    let full_pos = m.position();
+
+    #[cfg(target_os = "macos")]
+    let min_top = if work.position.y <= full_pos.y {
+        full_pos.y + (32.0 * m.scale_factor()).round() as i32
+    } else {
+        work.position.y
+    };
+
+    #[cfg(not(target_os = "macos"))]
+    let min_top = work.position.y.max(full_pos.y);
+
+    let extra_top = (min_top - work.position.y).max(0) as u32;
+    let usable_h = work.size.height.saturating_sub(extra_top).max(200);
+    (work.position.x, min_top, work.size.width, usable_h)
+}
+
 fn clamp_bounds_to_monitors(app: &AppHandle, bounds: &DesktopBounds) -> (i32, i32, u32, u32) {
-    let width = bounds.width.clamp(260, 560);
-    let height = bounds.height.clamp(268, 574);
+    let saved_scale = if bounds.scale_factor.is_finite() && bounds.scale_factor > 0.2 {
+        bounds.scale_factor
+    } else {
+        1.0
+    };
 
     if let Ok(monitors) = app.available_monitors() {
-        // Check whether the window center or top-left intersects any active monitor.
-        let center_x = bounds.x + (width as i32 / 2);
-        let center_y = bounds.y + (height as i32 / 2);
+        let probe_w = bounds.width.clamp(160, 1400);
+        let probe_h = bounds.height.clamp(160, 1400);
+        // Check whether the window center intersects any active monitor.
+        let center_x = bounds.x + (probe_w as i32 / 2);
+        let center_y = bounds.y + (probe_h as i32 / 2);
 
         let matched = monitors.iter().find(|m| {
             let pos = m.position();
@@ -110,38 +144,49 @@ fn clamp_bounds_to_monitors(app: &AppHandle, bounds: &DesktopBounds) -> (i32, i3
             .or_else(|| app.primary_monitor().ok().flatten());
 
         if let Some(m) = target_monitor {
-            let pos = m.position();
-            let size = m.size();
-            let min_x = pos.x;
-            let min_y = pos.y;
-            let max_x = (pos.x + size.width as i32 - width as i32).max(min_x);
-            let max_y = (pos.y + size.height as i32 - height as i32).max(min_y);
+            let scale = m.scale_factor();
+            let scale_ratio = scale / saved_scale;
+            let scaled_w = (bounds.width as f64 * scale_ratio).round() as u32;
+            let scaled_h = (bounds.height as f64 * scale_ratio).round() as u32;
+            let min_w = (260.0 * scale).round() as u32;
+            let max_w = (560.0 * scale).round() as u32;
+            let min_h = (268.0 * scale).round() as u32;
+            let max_h = (574.0 * scale).round() as u32;
+            let width = scaled_w.clamp(min_w, max_w);
+            let height = scaled_h.clamp(min_h, max_h);
+
+            let (min_x, min_y, work_w, work_h) = safe_work_area(&m);
+            let max_x = (min_x + work_w as i32 - width as i32).max(min_x);
+            let max_y = (min_y + work_h as i32 - height as i32).max(min_y);
             let clamped_x = bounds.x.clamp(min_x, max_x);
             let clamped_y = bounds.y.clamp(min_y, max_y);
             return (clamped_x, clamped_y, width, height);
         }
     }
 
-    (bounds.x.max(0), bounds.y.max(0), width, height)
+    let width = bounds.width.clamp(260, 1120);
+    let height = bounds.height.clamp(268, 1148);
+    (bounds.x.max(0), bounds.y.max(40), width, height)
 }
 
 fn default_top_right_position(app: &AppHandle, width: u32) -> (i32, i32) {
     if let Ok(Some(m)) = app.primary_monitor() {
-        let pos = m.position();
-        let size = m.size();
         let scale = m.scale_factor();
-        let margin = (24.0 * scale) as i32;
-        let x = pos.x + size.width as i32 - width as i32 - margin;
-        let y = pos.y + margin;
-        return (x.max(pos.x), y.max(pos.y));
+        let (min_x, min_y, work_w, _work_h) = safe_work_area(&m);
+        let margin = (20.0 * scale).round() as i32;
+        let x = min_x + work_w as i32 - width as i32 - margin;
+        let y = min_y + margin;
+        return (x.max(min_x), y.max(min_y));
     }
-    (40, 40)
+    (40, 60)
 }
 
 fn apply_main_window_flags(app: &AppHandle, win: &WebviewWindow) {
     let state = app.state::<Mutex<RuntimeState>>();
     if let Ok(guard) = state.lock() {
         let _ = win.set_always_on_top(guard.always_on_top);
+        #[cfg(target_os = "macos")]
+        let _ = win.set_visible_on_all_workspaces(guard.always_on_top);
         let _ = win.set_resizable(!guard.lock_position);
         let _ = win.set_ignore_cursor_events(guard.click_through);
     };
@@ -156,6 +201,8 @@ fn toggle_always_on_top_internal(app: &AppHandle, next: Option<bool>) -> bool {
     };
     if let Some(win) = app.get_webview_window("main") {
         let _ = win.set_always_on_top(updated);
+        #[cfg(target_os = "macos")]
+        let _ = win.set_visible_on_all_workspaces(updated);
     }
     write_settings_patch(app, serde_json::json!({ "alwaysOnTop": updated }));
     sync_tray_checks(app);
@@ -214,13 +261,17 @@ fn reset_widget_position_internal(app: &AppHandle) {
 
 fn open_settings_window_internal(app: &AppHandle) -> Result<(), String> {
     if let Some(existing) = app.get_webview_window("settings") {
+        #[cfg(target_os = "macos")]
+        {
+            let _ = existing.set_visible_on_all_workspaces(true);
+        }
         let _ = existing.show();
         let _ = existing.unminimize();
         let _ = existing.set_focus();
         return Ok(());
     }
 
-    let win = WebviewWindowBuilder::new(
+    let builder = WebviewWindowBuilder::new(
         app,
         "settings",
         WebviewUrl::App("index.html?mode=settings".into()),
@@ -234,9 +285,14 @@ fn open_settings_window_internal(app: &AppHandle) -> Result<(), String> {
     .skip_taskbar(false)
     .always_on_top(true)
     .visible(true)
-    .center()
-    .build()
-    .map_err(|e| format!("Failed to create settings window: {e}"))?;
+    .center();
+
+    #[cfg(target_os = "macos")]
+    let builder = builder.visible_on_all_workspaces(true);
+
+    let win = builder
+        .build()
+        .map_err(|e| format!("Failed to create settings window: {e}"))?;
 
     let _ = win.show();
     let _ = win.set_focus();
@@ -247,9 +303,11 @@ fn toggle_main_visibility(app: &AppHandle) {
     if let Some(win) = app.get_webview_window("main") {
         if win.is_visible().unwrap_or(false) {
             let _ = win.hide();
+            let _ = app.emit("widget-hidden", true);
         } else {
             let _ = win.show();
             let _ = win.set_focus();
+            let _ = app.emit("widget-hidden", false);
         }
     }
 }
@@ -290,6 +348,7 @@ async fn open_settings_window(app: AppHandle) -> Result<(), String> {
 fn hide_to_tray(app: AppHandle) {
     if let Some(win) = app.get_webview_window("main") {
         let _ = win.hide();
+        let _ = app.emit("widget-hidden", true);
     }
 }
 
@@ -344,7 +403,7 @@ fn popup_widget_menu(app: AppHandle) -> Result<(), String> {
         .checked(locked)
         .build(&app)
         .map_err(|e| e.to_string())?;
-    let ctx_ct = CheckMenuItemBuilder::with_id("ctx_ct", "Click-through (Ctrl+Alt+W)")
+    let ctx_ct = CheckMenuItemBuilder::with_id("ctx_ct", CLICK_THROUGH_LABEL)
         .checked(ct)
         .build(&app)
         .map_err(|e| e.to_string())?;
@@ -354,7 +413,7 @@ fn popup_widget_menu(app: AppHandle) -> Result<(), String> {
     let ctx_reset = MenuItemBuilder::with_id("ctx_reset", "Reset Position")
         .build(&app)
         .map_err(|e| e.to_string())?;
-    let ctx_hide = MenuItemBuilder::with_id("ctx_hide", "Hide to Tray")
+    let ctx_hide = MenuItemBuilder::with_id("ctx_hide", HIDE_MENU_LABEL)
         .build(&app)
         .map_err(|e| e.to_string())?;
     let ctx_quit = MenuItemBuilder::with_id("ctx_quit", "Quit")
@@ -437,6 +496,7 @@ fn handle_menu_action(app: &AppHandle, id: &str) {
         "ctx_hide" => {
             if let Some(win) = app.get_webview_window("main") {
                 let _ = win.hide();
+                let _ = app.emit("widget-hidden", true);
             }
         }
         "tray_quit" | "ctx_quit" => app.exit(0),
@@ -452,6 +512,7 @@ pub fn run() {
                 let _ = win.show();
                 let _ = win.unminimize();
                 let _ = win.set_focus();
+                let _ = app.emit("widget-hidden", false);
             }
         }))
         .plugin(tauri_plugin_store::Builder::new().build())
@@ -476,6 +537,10 @@ pub fn run() {
             wipe_local_data,
         ])
         .setup(|app| {
+            #[cfg(target_os = "macos")]
+            {
+                let _ = app.set_activation_policy(tauri::ActivationPolicy::Accessory);
+            }
             let handle = app.handle();
             let raw_settings = read_settings_json(handle);
 
@@ -561,7 +626,7 @@ pub fn run() {
             let tray_lock = CheckMenuItemBuilder::with_id("tray_lock", "Lock Position")
                 .checked(lock_position)
                 .build(app)?;
-            let tray_ct = CheckMenuItemBuilder::with_id("tray_ct", "Click-through (Ctrl+Alt+W)")
+            let tray_ct = CheckMenuItemBuilder::with_id("tray_ct", CLICK_THROUGH_LABEL)
                 .checked(click_through)
                 .build(app)?;
             let auto_enabled = handle.autolaunch().is_enabled().unwrap_or(false);
@@ -589,10 +654,13 @@ pub fn run() {
                 auto_start: tray_autostart,
             });
 
-            let icon_bytes = include_bytes!("../icons/32x32.png");
-            let tray_image = tauri::image::Image::from_bytes(icon_bytes)?;
+            #[cfg(target_os = "macos")]
+            let tray_bytes: &[u8] = include_bytes!("../icons/tray-template@2x.png");
+            #[cfg(not(target_os = "macos"))]
+            let tray_bytes: &[u8] = include_bytes!("../icons/32x32.png");
+            let tray_image = tauri::image::Image::from_bytes(tray_bytes)?;
 
-            TrayIconBuilder::with_id("main-tray")
+            let tray_builder = TrayIconBuilder::with_id("main-tray")
                 .icon(tray_image)
                 .tooltip("Pixel Weather Clock")
                 .menu(&tray_menu)
@@ -606,8 +674,12 @@ pub fn run() {
                     {
                         toggle_main_visibility(tray.app_handle());
                     }
-                })
-                .build(app)?;
+                });
+
+            #[cfg(target_os = "macos")]
+            let tray_builder = tray_builder.icon_as_template(true);
+
+            tray_builder.build(app)?;
 
             Ok(())
         })

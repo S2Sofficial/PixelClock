@@ -245,6 +245,29 @@ export function formatLiveClock(date: Date, clock: 12 | 24, showSeconds: boolean
   return showSeconds ? `${h12}:${m}:${s} ${suffix}` : `${h12}:${m} ${suffix}`
 }
 
+export function formatClockParts(
+  date: Date,
+  clock: 12 | 24,
+  showSeconds: boolean,
+): { hhmm: string; meridiem: string; seconds: string } {
+  const h = date.getHours()
+  const m = String(date.getMinutes()).padStart(2, "0")
+  const s = String(date.getSeconds()).padStart(2, "0")
+  if (clock === 24) {
+    return {
+      hhmm: `${String(h).padStart(2, "0")}:${m}`,
+      meridiem: "",
+      seconds: showSeconds ? `:${s}` : "",
+    }
+  }
+  const h12 = h % 12 || 12
+  return {
+    hhmm: `${h12}:${m}`,
+    meridiem: h < 12 ? "am" : "pm",
+    seconds: showSeconds ? `:${s}` : "",
+  }
+}
+
 export function formatShortDate(date: Date): string {
   return date.toLocaleDateString(undefined, {
     weekday: "short",

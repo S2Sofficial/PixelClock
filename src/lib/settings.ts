@@ -19,6 +19,7 @@ export type WindowStacking = "normal" | "always-on-top"
 export type TempUnit = "C" | "F"
 export type ClockFormat = 12 | 24
 export type ThemePreference = "system" | "dark" | "light"
+export type DisplayFocusMode = "weather" | "clock"
 export type ScenePreference = "auto" | string
 
 export interface WindowBounds {
@@ -95,6 +96,10 @@ export interface AppSettings {
   /** Shows seconds in the live time readout. */
   /** Settings UI appearance: follows browser/system dark or light mode by default. */
   theme: ThemePreference
+  /** Emphasizes weather temperature or oversized pixel clock in card header. */
+  displayFocus: DisplayFocusMode
+  /** Overall widget card + dithered shadow opacity (0 = transparent, 100 = opaque). */
+  widgetOpacity: number
   /** Pixel landscape panel ("auto" matches active city/climate, or a specific scene ID). */
   scenePreference: ScenePreference
   /** Matches PixelWeather `ground` prop. Default false so there is no outer colored box. */
@@ -147,6 +152,8 @@ export const DEFAULT_SETTINGS: AppSettings = {
   clock: 12,
   showSeconds: false,
   theme: "system",
+  displayFocus: "weather",
+  widgetOpacity: 100,
   scenePreference: "auto",
   showGround: false,
   pageWidgetEnabled: false,
@@ -248,6 +255,11 @@ function mergeSettings(raw: Partial<AppSettings> | undefined | null): AppSetting
     ...raw,
     settingsVersion: SETTINGS_VERSION,
     showGround: isV1 ? false : Boolean(raw.showGround),
+    displayFocus: raw.displayFocus === "clock" ? "clock" : "weather",
+    widgetOpacity:
+      typeof raw.widgetOpacity === "number" && Number.isFinite(raw.widgetOpacity)
+        ? Math.min(100, Math.max(0, Math.round(raw.widgetOpacity)))
+        : DEFAULT_SETTINGS.widgetOpacity,
     pageWidgetWidth:
       typeof raw.pageWidgetWidth === "number" && Number.isFinite(raw.pageWidgetWidth)
         ? Math.min(460, Math.max(224, Math.round(raw.pageWidgetWidth)))

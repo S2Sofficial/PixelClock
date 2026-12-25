@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>LSUIElement</key>
+  <true/>
+  <key>NSHighResolutionCapable</key>
+  <true/>
+  <key>NSLocationUsageDescription</key>
+  <string>Pixel Weather Clock uses your location only when you explicitly turn on Provide location &gt; Auto (GPS).</string>
+  <key>NSLocationWhenInUseUsageDescription</key>
+  <string>Pixel Weather Clock uses your location only when you explicitly turn on Provide location &gt; Auto (GPS).</string>
+</dict>
+</plist>
