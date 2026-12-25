@@ -2,8 +2,9 @@
   "manifest_version": 3,
   "name": "Pixel Weather Clock",
   "short_name": "Pixel Weather",
-  "version": "1.0.2",
-  "description": "Minimal real-time clock and animated pixel weather widget. Optional location, borderless page widget, floating window, always-on-top, auto-start, and fully offline-capable.",
+  "version": "1.2.0.1",
+  "version_name": "1.2.0-beta.1",
+  "description": "Minimal real-time clock and animated pixel weather widget with 44 location-aware landmark, city, rural and climate pixel scenes. Fully offline-capable.",
   "permissions": ["storage", "alarms", "geolocation", "scripting"],
   "host_permissions": ["http://*/*", "https://*/*"],
   "action": {

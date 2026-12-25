@@ -47,6 +47,8 @@ interface PixelWeatherProps extends Omit<React.ComponentProps<"div">, "children"
   clock?: Clock
   /** The coloured ground behind the card, which changes with the hour and takes its shadow. */
   ground?: boolean
+  /** Active modular pixel scene panel ID (defaults to classic lake cottage). */
+  sceneId?: string
   loading?: boolean
   /** What went wrong and how to fix it, in place of the forecast. */
   error?: string
@@ -294,6 +296,7 @@ function PixelWeather({
   onHourChange,
   clock = 12,
   ground = true,
+  sceneId,
   loading = false,
   error,
   onRetry,
@@ -334,9 +337,14 @@ function PixelWeather({
     unit,
     reduced,
     ground,
+    sceneId,
     onHourChange,
   })
-  live.current = { key, day, waiting, empty: !!failed, clock, unit, reduced, ground, onHourChange }
+  live.current = { key, day, waiting, empty: !!failed, clock, unit, reduced, ground, sceneId, onHourChange }
+
+  React.useEffect(() => {
+    loopRef.current?.wake()
+  }, [sceneId])
 
   const [motion] = React.useState(() => ({
     h: first.h,
@@ -476,12 +484,12 @@ function PixelWeather({
       const dpr = Math.min(4, window.devicePixelRatio || 1)
       const scale = box.cell * dpr
       const shake = Math.min(since, 1100)
-      const sign = `${live.current.key}|${h}|${t}|${rainT}|${flash}|${shake}|${s.temp}|${s.press}|${scale}|${idle}|${live.current.empty}`
+      const sign = `${live.current.key}|${live.current.sceneId ?? ""}|${h}|${t}|${rainT}|${flash}|${shake}|${s.temp}|${s.press}|${scale}|${idle}|${live.current.empty}`
       if (sign !== drawn) {
         drawn = sign
         const P = paletteAt(d, h)
         const { idx } = scene
-        scene.render(d, P, { h, t, rainT, flash, bolt: since < 400 })
+        scene.render(d, P, { h, t, rainT, flash, bolt: since < 400, sceneId: live.current.sceneId })
         if (!idle) drawTemperature(idx, s.temp)
         if (!live.current.empty)
           drawStrip(idx, d, h, { press: s.press, since: shake, waiting: idle })

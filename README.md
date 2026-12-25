@@ -20,6 +20,14 @@ A minimal, local-first, offline-capable real-time clock and animated pixel weath
 | **Chrome / Brave Extension** | **[Download Browser Extension (.zip)](https://github.com/S2Sofficial/PixelClock/releases/latest/download/PixelWeatherClock-Extension-latest.zip)** | Toolbar popup + borderless transparent webpage widget |
 | **All Release Files & Checksums** | **[Browse Releases](https://github.com/S2Sofficial/PixelClock/releases/latest)** · **[SHA256SUMS.txt](https://github.com/S2Sofficial/PixelClock/releases/latest/download/SHA256SUMS.txt)** | Versioned installers, update signatures, and SHA-256 verification hashes |
 
+### Latest Beta (Pre-release · `v1.2.0-beta.1`)
+
+| Platform | Direct Beta Download | What's new |
+| --- | --- | --- |
+| **Windows App (Beta `.exe`)** | **[Download Beta Windows App (.exe)](https://github.com/S2Sofficial/PixelClock/releases/download/v1.2.0-beta.1/PixelWeatherClock-Windows-x64-setup.exe)** | 44 location-aware landmark, city, rural & climate pixel scenes (India-first presets) |
+| **Browser Extension (Beta `.zip`)** | **[Download Beta Extension (.zip)](https://github.com/S2Sofficial/PixelClock/releases/download/v1.2.0-beta.1/PixelWeatherClock-Extension-latest.zip)** | Includes all 44 scenes + quick scene switcher in Display settings |
+| **Beta Release Page & Checksums** | **[v1.2.0-beta.1 Release](https://github.com/S2Sofficial/PixelClock/releases/tag/v1.2.0-beta.1)** · **[Beta SHA256SUMS.txt](https://github.com/S2Sofficial/PixelClock/releases/download/v1.2.0-beta.1/SHA256SUMS.txt)** | Verify hashes before running installer |
+
 ---
 
 ## Setup Guide
@@ -71,7 +79,7 @@ A minimal, local-first, offline-capable real-time clock and animated pixel weath
 ## Key Features & Privacy
 
 - **100% Offline-First & Zero Telemetry:** No analytics, no crash reporters, no remote fonts (`Hedvig Letters Sans` is bundled locally), and zero background update pings.
-- **Location Strictly Optional:** Off by default. Enable in **Settings → Location** to pick from 100+ built-in offline cities, enter coordinates, use browser GPS, or sync optional [Open-Meteo](https://open-meteo.com/) forecasts cached locally.
+- **Location Strictly Optional (India-First + 44 Pixel Scenes):** Off by default. Enable in **Settings → Location** to pick from built-in offline Indian & world cities (such as New Delhi, Agra, Noida, Rishikesh, Nainital, Uttarakhand, Dhanbad, Jamshedpur, Mumbai, Bengaluru, Jaipur, Varanasi, Kolkata, Goa, Kochi), enter coordinates, or use GPS. Known cities automatically switch to procedural pixel landmarks (Taj Mahal, Red Fort & Qutub Minar, Noida Metro, Rishikesh whitewater rafting, Jharia coal mines, Jamshedpur blast furnaces & cooling towers), urban hubs animate busy car/bus traffic, rural areas render banyan trees & grazing animals, and unmapped spots adapt to regional climate vibes. You can also preview any panel manually in **Settings → Display**.
 - **Realistic Weather & Thermal Palettes:** Setting temperature `≤ 0°C` automatically switches to **Snow** until manually overridden; higher intensity increases wind speed, fall speed, and drifting mist across snow, rain, storm, and fog; hot days (`40–45°C`) shift daytime palettes warmer/redder.
 - **Dark / Light Theme Sync:** Settings follows your Windows/browser appearance (**Auto**, **Dark**, or **Light**).
 - **Wipe Data Anytime:** Open **Settings → Display → Reset & wipe data** to erase all local settings and cached forecasts.
@@ -95,9 +103,11 @@ npm run build:ext      # Build Chrome/Brave MV3 extension into dist-ext/
 npm run typecheck      # Strict TypeScript check
 ```
 
+Scene panels live modularly in [`src/lib/scenes/`](src/lib/scenes/index.ts) (`packNorthIndia.ts`, `packEastCentralIndia.ts`, `packWestSouthIndia.ts`, `packRuralGlobalAesthetic.ts`) using shared drawing helpers in [`primitives.ts`](src/lib/scenes/primitives.ts), so contributors can add or customize cities independently.
+
 ### Maintainer Release Checklist
 1. Store the private key (`%USERPROFILE%\.tauri\pixelclock.key`) in **Settings → Secrets and variables → Actions → `TAURI_SIGNING_PRIVATE_KEY`** on `S2Sofficial/PixelClock`.
-2. Bump `"version"` in [package.json](package.json), [src-tauri/tauri.conf.json](src-tauri/tauri.conf.json), and [src-tauri/Cargo.toml](src-tauri/Cargo.toml), commit, and push a matching tag:
+2. Bump `"version"` in [package.json](package.json), [src-tauri/tauri.conf.json](src-tauri/tauri.conf.json), and [src-tauri/Cargo.toml](src-tauri/Cargo.toml) (and Chrome-numeric `"version"` in [extension/manifest.json](extension/manifest.json)), commit, and push a matching tag (tags with `-`, such as `v1.2.0-beta.1`, publish automatically as GitHub Pre-releases):
    ```bash
    git tag v1.1.2
    git push origin main --tags

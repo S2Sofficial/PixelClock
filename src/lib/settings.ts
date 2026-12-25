@@ -19,6 +19,7 @@ export type WindowStacking = "normal" | "always-on-top"
 export type TempUnit = "C" | "F"
 export type ClockFormat = 12 | 24
 export type ThemePreference = "system" | "dark" | "light"
+export type ScenePreference = "auto" | string
 
 export interface WindowBounds {
   left: number
@@ -91,8 +92,11 @@ export interface AppSettings {
   unit: TempUnit
   clock: ClockFormat
   showSeconds: boolean
+  /** Shows seconds in the live time readout. */
   /** Settings UI appearance: follows browser/system dark or light mode by default. */
   theme: ThemePreference
+  /** Pixel landscape panel ("auto" matches active city/climate, or a specific scene ID). */
+  scenePreference: ScenePreference
   /** Matches PixelWeather `ground` prop. Default false so there is no outer colored box. */
   showGround: boolean
   /** Extension-only borderless floating widget over web pages. */
@@ -131,10 +135,10 @@ export const DEFAULT_SETTINGS: AppSettings = {
   provideLocation: false,
   locationMode: "manual",
   manualLocation: {
-    name: "Bergen",
-    country: "NO",
-    lat: 60.3913,
-    lon: 5.3221,
+    name: "New Delhi",
+    country: "IN",
+    lat: 28.6139,
+    lon: 77.209,
   },
   showLocationName: true,
   customLabel: "",
@@ -143,6 +147,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   clock: 12,
   showSeconds: false,
   theme: "system",
+  scenePreference: "auto",
   showGround: false,
   pageWidgetEnabled: false,
   pageWidgetPos: null,

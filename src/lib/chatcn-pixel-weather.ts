@@ -1,3 +1,18 @@
+import {
+  CW,
+  CW as _CW,
+  CH,
+  DEFAULT_OFFLINE_SCENE_ID,
+  getSceneById,
+  K,
+  M,
+  renderDynamicElements,
+  SH,
+  type BuiltScene,
+} from "@/lib/scenes"
+
+export { CH, CW, K, SH }
+
 export type PixelWeatherCondition =
   | "clear"
   | "partly-cloudy"
@@ -75,15 +90,6 @@ const noise = (x: number, y: number) => {
 const fbm = (x: number, y: number) =>
   noise(x, y) * 0.55 + noise(x * 2.1, y * 2.1) * 0.3 + noise(x * 4.3, y * 4.3) * 0.15
 
-/** A smooth line through points given as a flat list: x, y, x, y. */
-const ridge = (p: number[]) => (x: number) => {
-  let i = 0
-  while (i < p.length - 4 && x > at(p, i + 2)) i += 2
-  const x0 = at(p, i)
-  const x1 = at(p, i + 2)
-  const k = smooth(x0, x1, x) * 0.35 + clamp((x - x0) / (x1 - x0), 0, 1) * 0.65
-  return lerp(at(p, i + 1), at(p, i + 3), k)
-}
 /** The same list read as values that ease from one to the next. */
 const keyed = (p: number[]) => (x: number) => {
   for (let i = 0; i < p.length - 2; i += 2)
@@ -682,249 +688,12 @@ export const lightAt = (H: number): Body => (H > 5 && H < 20.6 ? sunAt(H) : moon
  * -----------------------------------------------------------------------------------------------*/
 
 /** Cells per unit. */
-export const K = 2
 const UNITS = 138
-const SHORE = 71
-/** Cells across the card, down the landscape, and down the whole card. */
-export const CW = UNITS * K
-export const SH = 108 * K
-export const CH = 142 * K
-const WATER = SHORE * K
 const unit = (cell: number) => (cell + 0.5) / K - 0.5
+void _CW
 
-const FAR = ridge([
-  -10, 60, 8, 59, 20, 58, 28, 52.5, 35, 44, 41, 37.5, 47, 31, 54, 37, 61, 46, 70, 53, 82, 59, 94,
-  59, 106, 52, 119, 45, 130, 50, 150, 57,
-])
-const PEAKS = [47, 119] as const
-const MID = ridge([
-  -10, 58, 6, 60.5, 20, 63.5, 36, 65, 52, 67.5, 70, 67.5, 88, 65, 104, 61, 120, 56, 150, 50,
-])
-const NEAR = ridge([40, 90, 72, 72.5, 82, 70.6, 96, 69, 112, 66, 124, 62, 150, 53])
-const HOUSE_X = 89
-const HOUSE_Y = SHORE - 15
-
-/** What a cell is made of. Sky, then nearer and nearer. */
-const M = {
-  SKY: 0,
-  FAR: 1,
-  MID: 2,
-  NEAR: 3,
-  TREE: 4,
-  WALL: 6,
-  SIDE: 7,
-  ROOF: 8,
-  GLASS: 9,
-  WOOD: 10,
-  WATER: 12,
-} as const
-
-/** The far treeline: a row of tiny spires, each its own height. */
-const spires = (x: number, pitch: number, lo: number, hi: number, seed: number) => {
-  let best = 0
-  const n0 = Math.floor(x / pitch)
-  for (let n = n0 - 1; n <= n0 + 1; n++) {
-    const c = (n + 0.5 + (hash(n, seed) - 0.5) * 0.7) * pitch
-    const ht = lerp(lo, hi, hash(n, seed + 7) ** 1.6)
-    best = Math.max(best, ht * (1 - Math.abs(x - c) / (pitch * 0.85)))
-  }
-  return best
-}
-
-// x, foot, height, width.
-const PINES = [
-  113, 68, 17, 4, 119, 67, 21, 5, 126, 67, 18, 4.4, 132, 66, 24, 5.6, 137, 67, 19, 5, 84, 70, 12, 3,
-  80, 71, 8, 2.4, 109, 69, 11, 2.8, 122, 69, 12, 3, 129, 70, 11, 3, 116, 70, 9, 2.6, 77.5, 71, 5,
-  1.7, 135, 71, 10, 3,
-]
-const SMALL_PINES = [
-  1, 69, 7, 2, 5, 70, 5, 1.6, 8, 70, 3.5, 1.2, 23.5, 70, 4, 1.3, 26, 70, 6, 1.8, 30, 70, 9, 2.4, 35,
-  70, 7, 2, 39, 70, 4, 1.4, 41.5, 70, 3, 1, 58, 70, 4, 1.2, 60.5, 70, 3, 1,
-]
-
-function buildLand() {
-  const mat = new Uint8Array(CW * SH)
-  const base = new Float32Array(CW * SH) // tone before light
-  const turn = new Float32Array(CW * SH) // how much the face turns to the right
-  const put = (x: number, y: number, m: number, b: number, n = 0) => {
-    if (x < 0 || y < 0 || x >= CW || y >= SH) return
-    const i = y * CW + x
-    mat[i] = m
-    base[i] = b
-    turn[i] = n
-  }
-  for (let x = 0; x < CW; x++) {
-    const ux = unit(x)
-    const far = FAR(ux) + (noise(ux / 3.2, 7) - 0.5) * 3 + (noise(ux / 1.1, 19) - 0.5) * 1.3
-    const mid = MID(ux) - spires(ux, 1.7, 0.6, 3.4, 91)
-    const near = NEAR(ux) + (noise(ux / 4, 33) - 0.5) * 1.4 - spires(ux, 1.3, 0.1, 1.3, 41)
-    const slope = (MID(ux + 3) - MID(ux - 3)) / 6
-    for (let y = 0; y < SH; y++) {
-      const uy = unit(y)
-      if (y >= WATER) {
-        put(x, y, M.WATER, 1)
-        continue
-      }
-      if (uy >= far) {
-        const d = uy - far
-        const p = Math.abs(ux - PEAKS[1]) < Math.abs(ux - PEAKS[0]) ? PEAKS[1] : PEAKS[0]
-        const zig =
-          (noise(uy / 4.5, p) - 0.5) * 13 +
-          (noise(ux / 7, uy / 9 + p) - 0.5) * 16 +
-          (noise(uy / 1.4, p + 3) - 0.5) * 2.6
-        const side = clamp((ux - p + zig - d * 0.15) / 1.8, -1, 1)
-        const gully = (fbm(ux / 5 + uy / 7, uy / 11) - 0.5) * 0.8
-        // Fine rock ribs running down the slope, leaning away from the summit.
-        const lean = ux < p ? 0.55 : -0.55
-        const rib = (noise((ux + uy * lean) / 1.25, uy / 6 + p) - 0.5) * 0.75
-        const cap =
-          7.5 +
-          (noise(ux / 2.1, 51) - 0.5) * 9 +
-          (noise((ux + uy * lean) / 0.9, 12) - 0.5) * 5 +
-          side * 1.5
-        const snow = p === 47 && d < cap
-        put(
-          x,
-          y,
-          M.FAR,
-          snow ? 2.45 + rib * 0.35 : 1.5 + d * 0.014 + gully * 0.4 + rib * 0.45,
-          side * (snow ? 1.15 : 0.75) + gully * 0.9 + rib * 0.6,
-        )
-      }
-      if (uy >= mid) {
-        const d = uy - mid
-        const tex =
-          (noise(ux / 1.1, uy * 1.1) - 0.5) * 0.7 +
-          (noise(ux * 1.7, uy * 1.4) - 0.5) * 0.4 +
-          (d < 1.6 ? -0.25 : 0)
-        const face = slope * 1.6 + (fbm(ux / 5, uy / 3) - 0.5) * 1.7
-        put(x, y, M.MID, 1.1 + clamp(d * 0.03, 0, 0.35) + tex * 0.7, clamp(face, -1, 1))
-      }
-      if (uy >= near) {
-        const d = uy - near
-        const tex =
-          (noise(ux / 1.6, uy / 0.9) - 0.5) * 0.9 + (noise(ux * 1.6, uy * 1.6) - 0.5) * 0.4
-        const face = 0.25 + (fbm(ux / 6, uy / 3 + 9) - 0.5) * 1.7
-        put(x, y, M.NEAR, 1.15 - d * 0.035 + tex * 0.6, clamp(face, -1, 1))
-      }
-      // The shore line: a dark lip.
-      if (y >= WATER - 1 && (mat[y * CW + x] as number) !== M.SKY)
-        put(x, y, mat[y * CW + x] as number, 0.15)
-    }
-  }
-
-  // Boughs droop in tiers, ragged at the tips, brighter along each tier's upper edge.
-  const pine = (ux: number, foot: number, uh: number, uw: number, dark: number) => {
-    const px = Math.round(ux * K)
-    const by = Math.round(foot * K)
-    const h = Math.round(uh * K)
-    const w = uw * K
-    const r = random(px * 131 + h * 17)
-    const T = h > 26 ? 6 : 4
-    for (let j = 0; j < h; j++) {
-      const t = j / (h - 1)
-      const tier = (j % T) / T
-      const reach = Math.max(0, (t * 0.8 + tier * 0.27 - 0.03) * w)
-      const l = Math.round(reach * (0.82 + r() * 0.28))
-      const q = Math.round(reach * (0.82 + r() * 0.28))
-      for (let k = -l; k <= q; k++) {
-        const e = k < 0 ? k / Math.max(1, l) : k / Math.max(1, q)
-        const droop = (tier * T - Math.abs(e) * 1.6 + T) % T
-        const b = 0.2 - dark + (droop < 1.2 ? 0.34 : 0) + (r() - 0.5) * 0.34
-        put(px + k, by - h + j, M.TREE, b, e)
-      }
-    }
-    for (let j = 0; j < 3; j++) for (let k = 0; k < 2; k++) put(px + k, by + j - 1, M.TREE, 0)
-  }
-  const plant = (list: number[], dark: number) => {
-    for (let i = 0; i < list.length; i += 4)
-      pine(at(list, i), at(list, i + 1), at(list, i + 2), at(list, i + 3), dark)
-  }
-  plant(PINES, 0)
-  plant(SMALL_PINES, 0.1)
-
-  for (let j = 0; j < 28; j++)
-    for (let i = 0; i < 43; i++) {
-      const c = cottage(i, j)
-      if (c) put(HOUSE_X * K + i, HOUSE_Y * K + j, c[0], c[1])
-    }
-  // The jetty.
-  for (let x = 74 * K; x < 90 * K; x++) {
-    put(x, WATER, M.WOOD, x % 4 === 0 ? 0.5 : 1.6)
-    put(x, WATER + 1, M.WOOD, 0.3)
-  }
-  for (const u of [74.5, 78, 81.5, 85, 88.5])
-    for (let j = 2; j < 6; j++) put(Math.round(u * K), WATER + j, M.WOOD, 0)
-  return { mat, base, turn }
-}
-
-/** One cell of the cottage, on its plot of 43 by 28: what it is made of, and its tone. */
-function cottage(i: number, j: number): [number, number] | null {
-  const a = (i + 0.5) / 2
-  const b = (j + 0.5) / 2
-  if (i >= 29 && i < 33 && j >= 19 && j < 26) return [M.WOOD, i === 32 && j === 22 ? 2.4 : 0.5]
-  // Windows with glazing bars, and a round one up in the gable.
-  if (Math.hypot(i - 9.5, j - 12) < 1.6) return [M.GLASS, 0.4]
-  for (const wx of [7, 22, 35])
-    if (i >= wx && i < wx + 5 && j >= 18 && j < 23)
-      return i === wx + 2 || j === 20 ? [M.SIDE, 1.6] : [M.GLASS, 0.4]
-  if (b >= 13) return a > 0.4 && a < 20.8 ? [M.ROOF, 0.1] : null
-  if (b >= 8) {
-    if (a > 1 && a < 9) return [M.WALL, j % 3 === 1 ? 2.5 : 2.85]
-    if (a >= 9 && a < 20) return [M.SIDE, j === 16 ? 1.3 : j % 3 === 1 ? 1.85 : 2.25]
-    return null
-  }
-  const gable = (b - 1.6) * 0.8 - Math.abs(a - 5)
-  if (gable > 0) return gable < 1 ? [M.ROOF, 0.12] : [M.WALL, 2.75]
-  if (b >= 2 && a >= 5 + (b - 1.6) * 0.8 && a < 18.2 + (b - 2) * 0.55) {
-    if (b > 7.4) return [M.ROOF, 0.1]
-    if (b < 2.6) return [M.ROOF, 1.3]
-    if (j % 3 === 0) return [M.ROOF, 0.3]
-    if ((i + (Math.floor(j / 3) % 2) * 3) % 6 === 0) return [M.ROOF, 0.35]
-    return [M.ROOF, 0.82 + (hash(i >> 1, j) - 0.5) * 0.4]
-  }
-  if (b < 1 && a > 14.5 && a < 18) return [M.ROOF, 0.35]
-  if (b < 4 && a > 15 && a < 17.5) return [M.SIDE, (a < 16.2 ? 2 : 1.2) - (j % 3 === 2 ? 0.35 : 0)]
-  return null
-}
-
-/** The bank in front and its reeds, over the water in solid ink. */
-function buildBank() {
-  const b = new Uint8Array(CW * SH)
-  const top = (u: number) =>
-    105.2 -
-    smooth(40, -8, u) * 9 -
-    smooth(100, 150, u) * 4 +
-    (noise(u / 5, 3) - 0.5) * 2.4 +
-    (noise(u / 1.2, 5) - 0.5) * 0.9
-  const set = (x: number, y: number) => {
-    if (x >= 0 && x < CW && y >= 0 && y < SH) b[y * CW + x] = 1
-  }
-  for (let x = 0; x < CW; x++)
-    for (let y = Math.max(0, Math.round(top(unit(x)) * K)); y < SH; y++) b[y * CW + x] = 1
-  const r = random(8)
-  const reed = (u: number, uh: number, lean: number, thick = 0): [number, number] => {
-    const y0 = Math.round(top(u) * K)
-    const h = Math.round(uh * K)
-    for (let j = -1; j < h; j++) {
-      const xx = Math.round((u + lean * (Math.max(0, j) / h) ** 2) * K)
-      set(xx, y0 - j)
-      if (j < h * thick) set(xx + 1, y0 - j)
-    }
-    return [Math.round((u + lean) * K), y0 - h]
-  }
-  for (let n = 0; n < 64; n++) reed(r() * 46, 2.5 + r() * 7.5, (r() - 0.5) * 6, 0.45)
-  for (let n = 0; n < 26; n++) reed(44 + r() * 54, 0.8 + r() * 2, (r() - 0.5) * 2)
-  for (let n = 0; n < 42; n++) reed(97 + r() * 41, 1.5 + r() * 5.5, (r() - 0.5) * 5, 0.4)
-  // Bulrushes: x, height, lean.
-  const rushes = [9, 18, 2, 14, 23, 3, 20, 16, -2, 27, 12, 2, 5, 14, -1.5, 128, 13, -2, 133, 10, 2]
-  for (let i = 0; i < rushes.length; i += 3) {
-    const [tx, ty] = reed(at(rushes, i), at(rushes, i + 1), at(rushes, i + 2), 0.6)
-    for (let j = 0; j < 10; j++)
-      for (let k = -1; k < 2; k++) if (k === 0 || (j > 0 && j < 9)) set(tx + k, ty + j)
-    for (let j = 1; j < 4; j++) set(tx, ty - j)
-  }
-  return b
+function buildStaticScene(sceneId: string): BuiltScene {
+  return getSceneById(sceneId).build()
 }
 
 /* -------------------------------------------------------------------------------------------------
@@ -968,10 +737,6 @@ const CLOUDS = (
   return { x, y, drift, s, seed, puffs }
 })
 
-const BIRDS = [70, 34, 63, 31, 59, 36, 52, 33, 47, 38]
-const WINGS_UP = [-4, -3, -3, -2, -2, -1, -1, -1, 0, 0, 1, -1, 2, -1, 3, -2, 4, -3, 0, 1]
-const WINGS_DOWN = [-4, 2, -3, 1, -2, 0, -1, 0, 0, 0, 1, 0, 2, 0, 3, 1, 4, 2, 0, 1]
-
 // A drawn bolt: straight runs, hard kicks, tapering to the ridge. Cells as x, y, width.
 const BOLT = (() => {
   const out: number[] = []
@@ -996,16 +761,6 @@ const BOLT = (() => {
   return out
 })()
 
-const BOAT = [
-  "LL......................RR",
-  "LLh....ss......ss.....hhRR",
-  ".hhhhhhhhhhhhhhhhhhhhhhhh.",
-  "..mmmmmmmmmmmmmmmmmmmmmm..",
-  "...hhhhhhhhhhhhhhhhhhhh...",
-  "....kkkkkkkkkkkkkkkkkk....",
-]
-const SMOKE = 12
-
 export interface SceneState {
   /** The hour, 0 to just under 24. */
   h: number
@@ -1017,24 +772,39 @@ export interface SceneState {
   flash: number
   /** Whether the bolt itself is there. */
   bolt: boolean
+  /** Active location/climate scene panel ID. */
+  sceneId?: string
 }
 
-let shared: { land: ReturnType<typeof buildLand>; bank: Uint8Array } | null = null
+const sceneCache = new Map<string, BuiltScene>()
 
-export function createScene() {
-  // The land is the same on every card, so a page full of them builds it once.
-  shared ??= { land: buildLand(), bank: buildBank() }
-  const { land, bank } = shared
-  const { mat, base, turn } = land
+function getBuiltScene(sceneId: string): BuiltScene {
+  let cached = sceneCache.get(sceneId)
+  if (!cached) {
+    cached = buildStaticScene(sceneId)
+    if (sceneCache.size > 16) {
+      const oldest = sceneCache.keys().next().value
+      if (oldest) sceneCache.delete(oldest)
+    }
+    sceneCache.set(sceneId, cached)
+  }
+  return cached
+}
+
+export function createScene(initialSceneId = DEFAULT_OFFLINE_SCENE_ID) {
+  let activeSceneId = initialSceneId
+  let active = getBuiltScene(activeSceneId)
   const tone = new Float32Array(CW * SH)
   const still = new Float32Array(CW * SH)
   const moved = new Float32Array(CW * SH)
-  const kept: { day: PixelWeatherDay | null; h: number; flash: number; t: number } = {
-    day: null,
-    h: 0,
-    flash: 0,
-    t: 0,
-  }
+  const kept: { day: PixelWeatherDay | null; h: number; flash: number; t: number; sceneId: string } =
+    {
+      day: null,
+      h: 0,
+      flash: 0,
+      t: 0,
+      sceneId: activeSceneId,
+    }
   const idx = new Uint8Array(CW * CH)
   const r = random(77)
   const stars = Array.from({ length: 190 }, () => ({
@@ -1051,7 +821,7 @@ export function createScene() {
   }))
   const rings = Array.from({ length: 32 }, (_, i) => ({
     x: 4 + ((i * 0.61803) % 1) * (UNITS - 8),
-    y: SHORE + 3 + ((i + r()) / 32) * 31,
+    yFrac: (i + r()) / 32,
     ph: r(),
     per: 0.6 + r() * 0.3,
   }))
@@ -1068,18 +838,23 @@ export function createScene() {
    * the strip under it.
    */
   function render(day: PixelWeatherDay, P: Palette, state: SceneState) {
+    const requestedScene = state.sceneId || DEFAULT_OFFLINE_SCENE_ID
+    if (requestedScene !== activeSceneId) {
+      activeSceneId = requestedScene
+      active = getBuiltScene(activeSceneId)
+    }
+    const { mat, base, turn, bank, water, dynamic } = active
+    const waterY = water.mode === "none" ? SH : clamp(Math.round(water.topUnit * K), 0, SH)
+
     const { h, t, rainT, flash, bolt } = state
     const H = day.solar(h)
     const [top, horizon, curve, gain, lift, haze, glow, halo, cloud, mistTone, glitter] = P.tone
     const { storm: sto, rain, snow, wind, fog } = day.levels(h)
-    // Discs move a whole cell at a time, so they stay round.
     const snap = (b: Body) => ({ x: Math.round(b.x * K) / K, y: Math.round(b.y * K) / K, up: b.up })
     const sun = snap(sunAt(H))
     const moon = snap(moonAt(H))
     const night = nightAt(H)
-    // A little mist lies on the lake through every night.
     const mist = Math.max(fog, 0.15 * (H > 8.4 ? smooth(8.4, 24, H) : 1 - smooth(4.6, 6.4, H)))
-    // Fog thickens across the scene at any hour, strongest during day and twilight.
     const murk = fog * (0.45 + 0.55 * smooth(6.2, 8.8, H) * (1 - smooth(19.2, 21.2, H)))
     const lamp = lampAt(H, Math.max(rain, snow, murk))
     const fair = fairAt(H) * (1 - smooth(0.55, 1, sto)) * (1 - murk)
@@ -1095,15 +870,100 @@ export function createScene() {
     const settled = day.settled(h)
     const white = settled * (1 - night * 0.45)
 
-    // Rain falls between two steps of everything else: then only the rain is new.
+    const shadeCell = (
+      x: number,
+      y: number,
+      ux: number,
+      uy: number,
+      v: number,
+      sky: number,
+      m: number,
+      b: number,
+      n: number,
+    ) => {
+      let o = sky
+      if (m <= M.FAR && sun.up && skyOn > 0) {
+        const d = Math.hypot(ux - sun.x, uy - sun.y)
+        if (d < sunR) o = lerp(o, 3.2, smooth(0, 0.6, skyOn))
+        else {
+          const ring = Math.exp(-(d - sunR) / halo) * glow * skyOn * clamp(2.22 - o, 0, 1)
+          o += ring * smooth(4, 26, uy + (ux < 48 ? 0 : 14))
+        }
+      }
+      if (m === M.SKY) {
+        if (night > 0.02) {
+          const band = Math.exp(-(((ux * 0.62 + uy * 1.1 - 78) / 13) ** 2))
+          o += band * (fbm(ux / 7, uy / 5) - 0.28) * 1.15 * night * (1 - v * 0.6)
+          if (moon.up) {
+            const dx = ux - moon.x
+            const dy = uy - moon.y
+            const d = Math.hypot(dx, dy)
+            if (d < moonR) {
+              const sea =
+                Math.hypot(dx + 2.2, dy + 1.8) < 2.3 ||
+                Math.hypot(dx + 0.2, dy + 3) < 1.5 ||
+                Math.hypot(dx - 2.6, dy - 1.6) < 1.7 ||
+                Math.hypot(dx - 1.6, dy + 3.6) < 1 ||
+                Math.hypot(dx + 1.6, dy - 3.6) < 0.9 ||
+                Math.hypot(dx - 4.6, dy + 1.4) < 0.7
+              const face = sea ? 2.05 + (fbm(dx + 20, dy + 20) - 0.5) * 0.7 : 3.2
+              o = lerp(o, face, smooth(0.15, 0.7, night))
+            } else o += Math.exp(-(d - moonR) / 8) * 0.95 * night
+          }
+        }
+      } else if (m === M.FAR) {
+        const behind = Math.min(o, 2.4)
+        o = (b + n * lx * 0.62 * lit + n * mlx * 0.35 * night) * gain + lift
+        if (b > 2.2) o = lerp(o, 1.5 * gain, sto * 0.8 * (1 - settled))
+        else o = Math.min(o, behind - 0.42 - sto * 0.25)
+        if (white > 0) o += white * (0.75 + n * 0.45)
+        o = lerp(o, lerp(sky, horizon, 0.4), haze * (0.45 + 0.55 * smooth(34, 68, uy)))
+      } else if (m === M.MID) {
+        o = (b + n * lx * 0.5 * lit) * gain * low + lift * 0.7
+        o = lerp(o, horizon * 0.8, haze * 0.34)
+        if (white > 0) o += white * (0.55 + n * 0.5)
+      } else if (m === M.NEAR) {
+        o = (b + n * lx * 0.45 * lit + lit * 0.12) * gain * low + lift * 0.35
+        if (white > 0) o += white * (1.25 + n * 0.35)
+      } else if (m === M.TREE) {
+        o = b + n * lx * 0.55 * lit + (lit - 0.6) * 0.12
+        if (white > 0) o += white * (b > 0.4 ? 1.9 : b > 0.27 ? 0.5 : 0)
+      } else if (m === M.WALL) {
+        o = lerp(b - Math.max(0, lx) * 0.6 * lit - sto * 0.35, 1, dim)
+      } else if (m === M.SIDE) {
+        o = lerp(b + Math.max(0, lx) * 0.5 * lit - sto * 0.35, 0.8, dim)
+      } else if (m === M.GLASS) {
+        o = lerp(0.3, 3.2, lamp)
+      } else if (m === M.GLOW) {
+        o = lerp(2.05, 3.25, Math.max(lamp, 0.45))
+      } else if (m === M.ROAD) {
+        o = b * lerp(0.95, 0.52, night)
+      } else if (m === M.FOAM) {
+        o = lerp(b, b * 0.68, night)
+      } else {
+        o = b * lerp(1, 0.6, night)
+        if (white > 0 && m === M.ROOF && b > 0.25) o = lerp(o, b < 0.36 ? 2.25 : 2.75, white)
+      }
+
+      if (murk > 0) {
+        const deep = m === M.SKY ? 0.62 : m === M.FAR ? 0.86 : m === M.MID ? 0.66 : 0.3
+        const fogShift = h * 5 + t * (0.9 + fog * 4.5 + wind * 5)
+        const drifts = 0.72 + 0.5 * fbm((ux + fogShift) / 16, uy / 5)
+        o = lerp(o, mistTone, clamp(murk * deep * drifts * smooth(18, 46, uy), 0, 0.92))
+      }
+      if (flash > 0) o += flash * (m === M.SKY ? 0.9 : 0.35 + Math.max(0, -n) * 0.9)
+      void x
+      void y
+      return o
+    }
+
     const fogAnimated = fog > 0.05 || mist > 0.2
-    const same = kept.day === day && kept.h === h && kept.flash === flash
+    const same = kept.day === day && kept.h === h && kept.flash === flash && kept.sceneId === activeSceneId
     if (same && kept.t === t && !fogAnimated) tone.set(moved)
     else {
-      // The sky and the land only change with the hour. While the card rests, they are kept.
       if (same && !fogAnimated) tone.set(still)
       else {
-        for (let y = 0; y < WATER; y++) {
+        for (let y = 0; y < waterY; y++) {
           const uy = unit(y)
           const v = clamp((uy - 21) / 45, 0, 1)
           const sky = lerp(top, horizon, v ** (curve * 0.82))
@@ -1111,76 +971,7 @@ export function createScene() {
             const ux = unit(x)
             const i = y * CW + x
             const m = mat[i] as number
-            const b = base[i] as number
-            const n = turn[i] as number
-            let o = sky
-            // Light round the sun, in wide soft rings.
-            if (m <= M.FAR && sun.up && skyOn > 0) {
-              const d = Math.hypot(ux - sun.x, uy - sun.y)
-              if (d < sunR) o = lerp(o, 3.2, smooth(0, 0.6, skyOn))
-              else {
-                const ring = Math.exp(-(d - sunR) / halo) * glow * skyOn * clamp(2.22 - o, 0, 1)
-                o += ring * smooth(4, 26, uy + (ux < 48 ? 0 : 14))
-              }
-            }
-            if (m === M.SKY) {
-              if (night > 0.02) {
-                // The milky band, then the moon.
-                const band = Math.exp(-(((ux * 0.62 + uy * 1.1 - 78) / 13) ** 2))
-                o += band * (fbm(ux / 7, uy / 5) - 0.28) * 1.15 * night * (1 - v * 0.6)
-                if (moon.up) {
-                  const dx = ux - moon.x
-                  const dy = uy - moon.y
-                  const d = Math.hypot(dx, dy)
-                  if (d < moonR) {
-                    const sea =
-                      Math.hypot(dx + 2.2, dy + 1.8) < 2.3 ||
-                      Math.hypot(dx + 0.2, dy + 3) < 1.5 ||
-                      Math.hypot(dx - 2.6, dy - 1.6) < 1.7 ||
-                      Math.hypot(dx - 1.6, dy + 3.6) < 1 ||
-                      Math.hypot(dx + 1.6, dy - 3.6) < 0.9 ||
-                      Math.hypot(dx - 4.6, dy + 1.4) < 0.7
-                    const face = sea ? 2.05 + (fbm(dx + 20, dy + 20) - 0.5) * 0.7 : 3.2
-                    o = lerp(o, face, smooth(0.15, 0.7, night))
-                  } else o += Math.exp(-(d - moonR) / 8) * 0.95 * night
-                }
-              }
-            } else if (m === M.FAR) {
-              const behind = Math.min(o, 2.4)
-              o = (b + n * lx * 0.62 * lit + n * mlx * 0.35 * night) * gain + lift
-              if (b > 2.2) o = lerp(o, 1.5 * gain, sto * 0.8 * (1 - settled))
-              else o = Math.min(o, behind - 0.42 - sto * 0.25)
-              if (white > 0) o += white * (0.75 + n * 0.45)
-              o = lerp(o, lerp(sky, horizon, 0.4), haze * (0.45 + 0.55 * smooth(34, 68, uy)))
-            } else if (m === M.MID) {
-              o = (b + n * lx * 0.5 * lit) * gain * low + lift * 0.7
-              o = lerp(o, horizon * 0.8, haze * 0.34)
-              if (white > 0) o += white * (0.55 + n * 0.5)
-            } else if (m === M.NEAR) {
-              o = (b + n * lx * 0.45 * lit + lit * 0.12) * gain * low + lift * 0.35
-              if (white > 0) o += white * (1.25 + n * 0.35)
-            } else if (m === M.TREE) {
-              o = b + n * lx * 0.55 * lit + (lit - 0.6) * 0.12
-              // Snow lies along the upper edge of every bough.
-              if (white > 0) o += white * (b > 0.4 ? 1.9 : b > 0.27 ? 0.5 : 0)
-            } else if (m === M.WALL) {
-              o = lerp(b - Math.max(0, lx) * 0.6 * lit - sto * 0.35, 1, dim)
-            } else if (m === M.SIDE) {
-              o = lerp(b + Math.max(0, lx) * 0.5 * lit - sto * 0.35, 0.8, dim)
-            } else if (m === M.GLASS) o = lerp(0.3, 3.2, lamp)
-            else {
-              o = b * lerp(1, 0.6, night)
-              if (white > 0 && m === M.ROOF && b > 0.25) o = lerp(o, b < 0.36 ? 2.25 : 2.75, white)
-            }
-            // Fog takes the far things first. The top stays dark enough to read the type on.
-            if (murk > 0) {
-              const deep = m === M.SKY ? 0.62 : m === M.FAR ? 0.86 : m === M.MID ? 0.66 : 0.3
-              const fogShift = h * 5 + t * (0.9 + fog * 4.5 + wind * 5)
-              const drifts = 0.72 + 0.5 * fbm((ux + fogShift) / 16, uy / 5)
-              o = lerp(o, mistTone, clamp(murk * deep * drifts * smooth(18, 46, uy), 0, 0.92))
-            }
-            if (flash > 0) o += flash * (m === M.SKY ? 0.9 : 0.35 + Math.max(0, -n) * 0.9)
-            tone[i] = o
+            tone[i] = shadeCell(x, y, ux, uy, v, sky, m, base[i] as number, turn[i] as number)
           }
         }
 
@@ -1192,7 +983,7 @@ export function createScene() {
             const x1 = Math.min(CW - 1, Math.ceil((ox + 25 * c.s) * K))
             const y0 = Math.max(0, Math.floor((c.y - 18 * c.s) * K))
             const topLit = lerp(cloud, cloud - 0.9, sto)
-            for (let y = y0; y <= Math.min(WATER - 1, Math.round(c.y * K)); y++) {
+            for (let y = y0; y <= Math.min(waterY - 1, Math.round(c.y * K)); y++) {
               const ly = unit(y) - c.y
               for (let x = x0; x <= x1; x++) {
                 const i = y * CW + x
@@ -1210,7 +1001,6 @@ export function createScene() {
                   }
                 }
                 if (best <= 0) continue
-                // A cloud comes and goes through the screen, edge first.
                 if (fair * (0.35 + Math.min(1, best * 2.2)) < screen(x + 5, y + 3)) continue
                 const under = smooth(-5 * c.s, 0.5, ly) * lerp(0.95, 0.35, sto)
                 const wisp = (fbm(px / 2.6 + c.seed, ly / 1.5) - 0.5) * 0.7
@@ -1235,7 +1025,7 @@ export function createScene() {
                 (noise((ux + drift) / 20, 2 + k) - 0.5) * 12 +
                 (noise((ux + drift) / 1.8, 8 + k) - 0.5) * 1.6
               const bottom = bot0 + belly + rag
-              for (let y = 0; y < Math.min(WATER, bottom * K); y++) {
+              for (let y = 0; y < Math.min(waterY, bottom * K); y++) {
                 const i = y * CW + x
                 if ((mat[i] as number) !== M.SKY) continue
                 const uy = unit(y)
@@ -1246,9 +1036,8 @@ export function createScene() {
               }
             }
           }
-          // Rain shafts lean across the far slopes.
           if (rain > 0.02)
-            for (let y = 42 * K; y < WATER; y++)
+            for (let y = 42 * K; y < waterY; y++)
               for (let x = 0; x < CW; x++) {
                 const i = y * CW + x
                 if ((mat[i] as number) !== M.SKY) continue
@@ -1267,8 +1056,8 @@ export function createScene() {
         for (const s of stars) {
           const ux = unit(s.x)
           const uy = unit(s.y)
-          // None under the type, and none in the moon's own light.
           if (uy < 25 && ux < 46) continue
+          if (s.y >= waterY) continue
           const i = s.y * CW + s.x
           if ((mat[i] as number) !== M.SKY || s.m > starry * 1.15 - 0.1) continue
           if (Math.hypot(ux - moon.x, uy - moon.y) < moonR + 3) continue
@@ -1280,100 +1069,83 @@ export function createScene() {
             for (let q = 0; q < 4; q++) {
               const x = s.x + (q === 0 ? a : q === 1 ? -a : 0)
               const y = s.y + (q === 2 ? a : q === 3 ? -a : 0)
+              if (x < 0 || x >= CW || y < 0 || y >= waterY) continue
               const j = y * CW + x
-              if (x < 0 || x >= CW || y < 0 || (mat[j] as number) !== M.SKY) continue
+              if ((mat[j] as number) !== M.SKY) continue
               tone[j] = Math.max(tone[j] as number, a < arm ? 3 : 2)
             }
         }
 
-      // A few birds, early and late.
-      const early = smooth(5.8, 6.8, H) * (1 - smooth(8.4, 9.6, H))
-      const late = smooth(17.4, 18.4, H) * (1 - smooth(20, 20.6, H))
-      if (lit * (1 - snow) * (early + late) > 0.4)
-        for (let n = 0; n < BIRDS.length / 2; n++) {
-          const px = Math.floor((((at(BIRDS, n * 2) + t * 16.25) % 156) - 9) * K)
-          const py = Math.round((at(BIRDS, n * 2 + 1) + Math.sin(t * 2.618 + n) * 1.2) * K)
-          const wings = Math.floor(t * 6 + n * 1.7) % 4 < 2 ? WINGS_UP : WINGS_DOWN
-          for (let q = 0; q < wings.length; q += 2) {
-            const x = px + at(wings, q)
-            const y = py + at(wings, q + 1)
-            if (x >= 0 && x < CW && (mat[y * CW + x] as number) === M.SKY) tone[y * CW + x] = 0
-          }
-        }
-
-      // Chimney smoke, while the lamps are on. Wind lays it flat.
-      const smoke = clamp(lamp * (1 - rain * 0.6) + mist * 0.5, 0, 1)
-      if (smoke > 0.05)
-        for (let n = 0; n < SMOKE; n++) {
-          const a = (n / SMOKE + t / 2.4) % 1
-          const px =
-            (HOUSE_X + 16.2 + Math.sin(a * 5 + n) * (0.6 + a * 1.5) + a * (7 + wind * 14)) * K
-          const py = (HOUSE_Y - 0.6 - a * 17 * (1 - wind * 0.55)) * K
-          const rad = (0.5 + a * 2.5) * K
-          const x0 = Math.max(0, Math.floor(px - rad))
-          const x1 = Math.min(CW - 1, px + rad)
-          for (let y = Math.max(0, Math.floor(py - rad)); y <= py + rad; y++)
-            for (let x = x0; x <= x1; x++) {
-              if ((x - px) ** 2 + (y - py) ** 2 > rad * rad) continue
-              const i = y * CW + x
-              if ((mat[i] as number) < M.WALL) tone[i] = (tone[i] as number) + (1 - a) * 0.6 * smoke
-            }
-        }
-
-      // Mist lies on the far shore and drifts faster as fog/wind intensifies.
-      if (mist > 0.02)
-        for (let y = 52 * K; y < WATER; y++) {
+      // Mist lies near shore/valley horizon and drifts faster as fog/wind intensifies.
+      const mistStartY = Math.max(0, Math.min(waterY, 52 * K))
+      if (mist > 0.02 && mistStartY < waterY) {
+        const bandRow = water.mode === "none" ? 72 : Math.max(54, water.topUnit - 4)
+        for (let y = mistStartY; y < waterY; y++) {
           const uy = unit(y)
           for (let x = 0; x < CW; x++) {
             const i = y * CW + x
             if ((mat[i] as number) > M.TREE) continue
             const ux = unit(x)
-            const shore = Math.exp(-(((uy - 67) / 3.2) ** 2)) * 0.85
-            const above = Math.exp(-(((uy - 60 - Math.sin(ux / 17) * 1.5) / 2) ** 2)) * 0.5
+            const shore = Math.exp(-(((uy - bandRow) / 3.4) ** 2)) * 0.85
+            const above = Math.exp(-(((uy - (bandRow - 7) - Math.sin(ux / 17) * 1.5) / 2.2) ** 2)) * 0.45
             const mistFlow = h * 5 + t * (1.2 + fog * 5 + wind * 6.5)
             const n = 0.55 + 0.6 * fbm((ux + mistFlow) / 12, uy / 2.5)
             const lie = (shore + above * smooth(90, 40, ux)) * n * mist
             tone[i] = lerp(tone[i] as number, mistTone, clamp(lie, 0, 0.9))
           }
         }
+      }
 
-      // The lake.
+      // Foreground structures below waterY + water surface reflections.
       const bySun = sun.up && daylight > 0.3
       const lightX = bySun ? sun.x : moon.x
       const lightK = bySun ? daylight * skyOn * glitter : moon.up ? night * 0.95 * (1 - sto) : 0
-      for (let y = WATER; y < SH; y++) {
-        const n = y - WATER // rows of cells
+      const reflScale = water.reflectScale ?? 1.55
+      const poolCalm = water.mode === "pool" ? 0.55 : water.mode === "rapids" ? 1.45 : 1.0
+
+      for (let y = waterY; y < SH; y++) {
+        const n = y - waterY
         const d = n / K
-        const u = n / (SH - WATER)
-        const amp = (0.4 + d * 0.085) * (1 + wind * 0.9)
-        const row = n + (Math.floor(t * 2.5 + 1e-6) % 24)
+        const u = n / Math.max(1, SH - waterY)
+        const amp = (0.4 + d * 0.085) * (1 + wind * 0.9) * poolCalm
+        const row = n + (Math.floor(t * (water.mode === "rapids" ? 4.5 : 2.5) + 1e-6) % 24)
         const wob =
           Math.sin(d * 1.15 + t * 5.235) * 0.6 +
           Math.sin(d * 0.47 - t * 2.618 + 1) * 0.9 +
           Math.sin(n * 1.9 + t * 5.235) * 0.45
-        // The reflection is squeezed, so the whole sky fits.
-        const sy = clamp(WATER - 1 - Math.round(n * 1.55), 0, WATER - 1)
+        const sy = clamp(waterY - 1 - Math.round(n * reflScale), 0, Math.max(0, waterY - 1))
+        const uy = unit(y)
+
         for (let x = 0; x < CW; x++) {
           const i = y * CW + x
-          if ((mat[i] as number) !== M.WATER) {
-            tone[i] = (base[i] as number) * lerp(1, 0.6, night)
+          const m = mat[i] as number
+          const ux = unit(x)
+          if (m !== M.WATER) {
+            tone[i] = shadeCell(x, y, ux, uy, 1, horizon, m, base[i] as number, turn[i] as number)
             continue
           }
-          const ux = unit(x)
           const chop =
             Math.sin(ux * 0.33 + d * 0.9 + t * 2.618) * 0.5 +
             Math.sin(ux * 0.17 - d * 0.6 - t * 5.235) * 0.5
           const sx = clamp(Math.round(x + (wob + chop * 0.9) * amp * K), 0, CW - 1)
           let o = tone[sy * CW + sx] as number
-          // Calm reflections near the shore, broken towards us.
           o = lerp(o, lerp(horizon, top, u), 0.16 + u * 0.14) - 0.22 - u * 0.2
-          // Glints: hair thin near the shore, longer and thicker towards us.
+          const flowSpeed = water.mode === "rapids" ? t * 4.5 : t * 2.618
           const glint =
             noise(ux / (5 + u * 4) + row * 3.7, n * (0.8 - u * 0.35)) +
-            Math.sin(d * 2.1 + ux * 0.05 + t * 2.618) * 0.12
+            Math.sin(d * 2.1 + ux * 0.05 + flowSpeed) * 0.12
           if (glint > 0.76 - wind * 0.1) o += 0.42 * (1 - rain * 0.7)
           else if (glint < 0.2) o -= 0.27 * (1 - rain * 0.7)
-          // The light's broken path.
+
+          // Rolling white surf crests along ocean beaches, or roaring rapids froth streaks in Rishikesh.
+          if (water.mode === "sea") {
+            const wavePhase = Math.sin(d * 0.85 - t * 2.8 + Math.sin(ux * 0.14) * 1.4)
+            if (wavePhase > 0.84 - wind * 0.08 && d < 16) o = Math.max(o, 2.75 * lerp(1, 0.7, night))
+          } else if (water.mode === "rapids") {
+            const whiteStream = Math.sin(ux * 0.28 + t * 7.2 + d * 0.75) + Math.cos(ux * 0.16 - d * 0.9 + t * 5.0)
+            if (whiteStream > 1.28) o = Math.max(o, 2.85 * lerp(1, 0.72, night))
+          }
+
           if (lightK > 0.02) {
             const dx = Math.abs(ux - lightX + wob * 1.2) / (2.2 + d * 0.4)
             if (dx < 1.5) {
@@ -1386,68 +1158,70 @@ export function createScene() {
         }
       }
 
+      const early = smooth(5.8, 6.8, H) * (1 - smooth(8.4, 9.6, H))
+      const late = smooth(17.4, 18.4, H) * (1 - smooth(20, 20.6, H))
+      renderDynamicElements(
+        {
+          tone,
+          mat,
+          t,
+          h,
+          night,
+          lamp,
+          lit,
+          rain,
+          snow,
+          wind,
+          sto,
+          mist,
+          earlyLate: early + late,
+          waterCellY: waterY,
+        },
+        dynamic,
+      )
+
       moved.set(tone)
-      Object.assign(kept, { day, h, flash, t })
+      Object.assign(kept, { day, h, flash, t, sceneId: activeSceneId })
     }
 
     // Rain rings on the water.
-    if (rain > 0.02)
+    if (rain > 0.02 && water.mode !== "none") {
+      const spanU = Math.max(8, 104 - (water.topUnit + 2))
       for (const p of rings.slice(0, Math.round(rings.length * rain))) {
         const cycle = Math.floor(rainT / p.per + p.ph)
         const a = (rainT / p.per + p.ph) % 1
         const cx = (p.x + cycle * 37) % UNITS
-        const near = (p.y - SHORE) / 34
+        const pyU = water.topUnit + 2 + p.yFrac * spanU
+        const near = (pyU - water.topUnit) / Math.max(10, spanU)
         const rx = (0.8 + a * (2.2 + near * 6)) * K
         const ry = rx * (0.26 + near * 0.1)
         const steps = Math.ceil(rx * 5)
         for (let q = 0; q < steps; q++) {
           const an = (q / steps) * Math.PI * 2
           const x = Math.round(cx * K + Math.cos(an) * rx)
-          const y = Math.round(p.y * K + Math.sin(an) * ry)
-          if (x < 0 || x >= CW || y < WATER + 2 || y >= SH) continue
+          const y = Math.round(pyU * K + Math.sin(an) * ry)
+          if (x < 0 || x >= CW || y < waterY + 2 || y >= SH) continue
           const i = y * CW + x
           if ((mat[i] as number) === M.WATER) tone[i] = Math.max(tone[i] as number, 3.2 - a * 1.5)
         }
         if (a < 0.2) {
           const x = Math.round(clamp(cx * K, 1, CW - 2))
-          const y = Math.round(p.y * K) - (a < 0.1 ? 4 : 2)
-          tone[y * CW + x] = 3
-          tone[(y + 1) * CW + x] = 3
-          tone[(y + 1) * CW + x + (a < 0.1 ? 1 : -1)] = 2.6
+          const y = clamp(Math.round(pyU * K) - (a < 0.1 ? 4 : 2), waterY, SH - 2)
+          if ((mat[y * CW + x] as number) === M.WATER) {
+            tone[y * CW + x] = 3
+            tone[(y + 1) * CW + x] = 3
+            tone[(y + 1) * CW + x + (a < 0.1 ? 1 : -1)] = 2.6
+          }
         }
       }
-
-    // The rowing boat, tugging at its mooring.
-    const by = WATER + 8 * K + (Math.max(rain, wind) > 0.4 && Math.sin(t * 5.235) > 0 ? 1 : 0)
-    const bx = 51 * K
-    const wood = lerp(2.9, 1.5, Math.max(night, sto * 0.6))
-    const parts: Record<string, number> = {
-      h: wood,
-      m: wood * 0.55,
-      s: wood * 0.75,
-      k: 0.2,
-      L: lerp(2.6, 1.3, night),
-      R: lerp(2.6, 1.3, night),
     }
-    BOAT.forEach((line, j) => {
-      for (let k = 0; k < line.length; k++) {
-        const part = parts[line[k] as string]
-        if (part !== undefined) tone[(by + j) * CW + bx + k] = part
-      }
-    })
-    for (let j = 0; j < 3; j++)
-      for (let k = 4 + j; k < 22 - j; k++) {
-        const sway = Math.round(Math.sin(t * 5.235 + k * 0.5 + j) * 1.2)
-        const i = (by + 6 + j) * CW + bx + k + sway
-        if (j < 2 || k % 3) tone[i] = Math.min(tone[i] as number, 0.5 + j * 0.3)
-      }
 
     // To ink. The ramp is tightened round each ink, so flats stay flat.
     for (let y = 0; y < SH; y++)
       for (let x = 0; x < CW; x++) {
         const i = y * CW + x
         if (bank[i] as number) {
-          // Snow settles on the bank and on the tips of the reeds.
+          // Snow settles on the bank and on the tips of reeds/curbs.
           const open = settled > 0 && y > 0 && !(bank[i - CW] as number)
           idx[i] = open && settled * 0.9 > screen(x, y) ? (night > 0.5 ? 2 : 3) : 0
           continue
@@ -1481,9 +1255,10 @@ export function createScene() {
       const swayFreq = 1.3 + snow * 1.8
       for (const p of flakes.slice(0, Math.round(flakes.length * snow))) {
         const y = Math.floor((p.y + t * p.v * snowFall) % SH)
-        const x = Math.round(((p.x + t * snowWind + Math.sin(t * swayFreq + p.sway) * swayAmp) % CW + CW) % CW)
+        const x = Math.round(
+          ((p.x + t * snowWind + Math.sin(t * swayFreq + p.sway) * swayAmp) % CW + CW) % CW,
+        )
         if (y < clear(x)) continue
-        // The near ones are small crosses, the far ones a single cell.
         const size = p.size > 0.86 ? 3 : p.size > 0.5 ? 2 : 1
         for (let j = 0; j < size; j++)
           for (let k = 0; k < size; k++) {

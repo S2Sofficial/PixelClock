@@ -54,14 +54,16 @@ jobs:
           releaseName: "Pixel Weather Clock v__VERSION__"
           releaseBody: "Windows NSIS desktop widget (signed for in-app updates), Chrome/Brave extension zip, and SHA256SUMS.txt."
           releaseDraft: false
-          prerelease: false
+          prerelease: ${{ contains(github.ref_name, '-') }}
           includeUpdaterJson: true
 
       - name: Prepare stable aliases and SHA256SUMS.txt
         shell: pwsh
         run: |
           $ver = (Get-Content -Raw package.json | ConvertFrom-Json).version
-          $nsisSrc = "src-tauri/target/release/bundle/nsis/Pixel Weather Clock_${ver}_x64-setup.exe"
+          $nsisFile = Get-ChildItem "src-tauri/target/release/bundle/nsis/*-setup.exe" | Select-Object -First 1
+          if (-not $nsisFile) { throw "NSIS setup .exe not found" }
+          $nsisSrc = $nsisFile.FullName
           $nsisGitHub = "Pixel.Weather.Clock_${ver}_x64-setup.exe"
           $nsisLatest = "PixelWeatherClock-Windows-x64-setup.exe"
           Copy-Item $nsisSrc $nsisGitHub -Force

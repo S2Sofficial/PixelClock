@@ -44,6 +44,7 @@ import {
   type ThemePreference,
   type WindowBounds,
 } from "@/lib/settings"
+import { resolveSceneForContext } from "@/lib/scenes"
 import {
   buildManualForecast,
   fetchLiveForecast,
@@ -554,6 +555,35 @@ export function WeatherWidgetApp() {
   const showSecondaryClock = Boolean(placeName)
   const isScrubbedAway = manualHour !== null && Math.round(manualHour) !== currentHour
 
+  const activeScene = React.useMemo(() => {
+    const sourceHours = usingCachedLive && cachedForecast ? cachedForecast.hourly : manualCurve.hourly
+    const hourIdx = Math.max(0, Math.min(sourceHours.length - 1, Math.round(activeHour ?? currentHour)))
+    const activeSlice = sourceHours[hourIdx]
+    const sceneLocation = usingCachedLive && cachedForecast ? cachedForecast.locationName : settings.manualLocation.name
+    const sceneLat = usingCachedLive && cachedForecast ? cachedForecast.lat : settings.manualLocation.lat
+    const sceneLon = usingCachedLive && cachedForecast ? cachedForecast.lon : settings.manualLocation.lon
+    return resolveSceneForContext({
+      preference: settings.scenePreference,
+      provideLocation: settings.provideLocation,
+      locationName: sceneLocation,
+      lat: sceneLat,
+      lon: sceneLon,
+      tempC: activeSlice?.tempC,
+      condition: activeSlice?.condition,
+    })
+  }, [
+    settings.scenePreference,
+    settings.provideLocation,
+    settings.manualLocation.name,
+    settings.manualLocation.lat,
+    settings.manualLocation.lon,
+    usingCachedLive,
+    cachedForecast,
+    manualCurve.hourly,
+    activeHour,
+    currentHour,
+  ])
+
   const handleOpenFloatingWindow = React.useCallback(async () => {
     const autoPin = settings.windowStacking === "always-on-top"
     await openFloatingWindow({ autoPin })
@@ -733,6 +763,7 @@ export function WeatherWidgetApp() {
         <SettingsDrawer
           settings={settings}
           cachedForecast={cachedForecast}
+          activeScene={activeScene}
           viewMode={viewMode}
           standalone
           isPipOpen={false}
@@ -799,6 +830,7 @@ export function WeatherWidgetApp() {
         sunset={sunset}
         clock={settings.clock}
         ground={effectiveGround}
+        sceneId={activeScene.scene.id}
         data-ground={effectiveGround ? "true" : "false"}
         hour={activeHour}
         onHourChange={(h) => setManualHour(h)}
@@ -1088,6 +1120,7 @@ export function WeatherWidgetApp() {
         <SettingsDrawer
           settings={settings}
           cachedForecast={cachedForecast}
+          activeScene={activeScene}
           viewMode={viewMode}
           isPipOpen={Boolean(pipWindow)}
           isPipSupported={pipSupported}

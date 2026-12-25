@@ -6,6 +6,7 @@ import {
   EyeOff,
   LocateFixed,
   MapPin,
+  Mountain,
   Pin,
   RefreshCw,
   RotateCcw,
@@ -17,6 +18,12 @@ import {
 } from "lucide-react"
 import { Button } from "@/components/ui/chatcn/button"
 import type { OfflineCity } from "@/lib/cities"
+import {
+  SCENE_CATALOG,
+  SCENE_CATEGORY_LABELS,
+  type SceneCategory,
+  type SceneResolutionResult,
+} from "@/lib/scenes"
 import {
   desktopCheckForUpdate,
   desktopGetAppVersion,
@@ -144,6 +151,7 @@ function Segmented<T extends string | number>({
 interface SettingsDrawerProps {
   settings: AppSettings
   cachedForecast: CachedForecast | null
+  activeScene?: SceneResolutionResult
   viewMode: ViewMode
   standalone?: boolean
   isPipOpen: boolean
@@ -171,6 +179,7 @@ const INPUT_CLASS =
 export function SettingsDrawer({
   settings,
   cachedForecast,
+  activeScene,
   viewMode,
   standalone = false,
   isPipOpen,
@@ -279,7 +288,7 @@ export function SettingsDrawer({
     }
   }
 
-  const offlineMatches = React.useMemo(() => filterOfflineCities(cityQuery, 6), [cityQuery])
+  const offlineMatches = React.useMemo(() => filterOfflineCities(cityQuery, 8), [cityQuery])
   const cityList = onlineResults.length > 0 ? onlineResults : offlineMatches
 
   const handleSelectCity = (city: OfflineCity) => {
@@ -576,7 +585,7 @@ export function SettingsDrawer({
                         <input
                           type="text"
                           value={cityQuery}
-                          placeholder={`City (current: ${settings.manualLocation.name})`}
+                          placeholder={`e.g. Agra, Noida, Rishikesh (${settings.manualLocation.name})`}
                           onChange={(e) => {
                             setCityQuery(e.target.value)
                             setOnlineResults([])
@@ -693,6 +702,23 @@ export function SettingsDrawer({
                   checked={settings.liveWeather}
                   onChange={(checked) => onUpdate({ liveWeather: checked })}
                 />
+
+                {activeScene ? (
+                  <div className="flex items-center justify-between gap-2 rounded-chatcn-lg border border-chatcn-border bg-chatcn-inset px-2.5 py-2">
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-1.5 truncate chatcn-text-12 font-medium text-chatcn-fg">
+                        <Mountain className="size-3 shrink-0 text-chatcn-fg-muted" />
+                        <span className="truncate">{activeScene.scene.name}</span>
+                      </div>
+                      <div className="truncate chatcn-text-12 text-chatcn-fg-subtle">
+                        {activeScene.scene.subtitle}
+                      </div>
+                    </div>
+                    <span className="shrink-0 rounded-full bg-chatcn-card px-2 py-0.5 chatcn-text-12 text-chatcn-fg-muted">
+                      {activeScene.source === "manual" ? "Pinned" : "Auto"}
+                    </span>
+                  </div>
+                ) : null}
 
                 {settings.liveWeather ? (
                   <div className="flex items-center justify-between gap-2 rounded-chatcn-lg border border-chatcn-border bg-chatcn-inset px-2.5 py-2">
@@ -1077,6 +1103,52 @@ export function SettingsDrawer({
                   { value: "F", label: "Fahrenheit (°F)" },
                 ]}
               />
+            </div>
+
+            <div className="space-y-1.5 px-1">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-1.5 chatcn-text-12 font-medium text-chatcn-fg-muted">
+                  <Mountain className="size-3.5" />
+                  Background pixel scene
+                </div>
+                {settings.scenePreference !== "auto" ? (
+                  <button
+                    type="button"
+                    onClick={() => onUpdate({ scenePreference: "auto" })}
+                    className="cursor-pointer chatcn-text-12 text-chatcn-fg-muted underline-offset-2 hover:text-chatcn-fg hover:underline"
+                  >
+                    Use Auto
+                  </button>
+                ) : null}
+              </div>
+              <select
+                value={settings.scenePreference}
+                onChange={(e) => onUpdate({ scenePreference: e.target.value })}
+                className={INPUT_CLASS}
+                aria-label="Background pixel scene"
+              >
+                <option value="auto">
+                  Auto (match city, landmark or climate)
+                </option>
+                {(Object.keys(SCENE_CATEGORY_LABELS) as SceneCategory[]).map((cat) => {
+                  const items = SCENE_CATALOG.filter((s) => s.category === cat)
+                  if (!items.length) return null
+                  return (
+                    <optgroup key={cat} label={SCENE_CATEGORY_LABELS[cat]}>
+                      {items.map((scene) => (
+                        <option key={scene.id} value={scene.id}>
+                          {scene.name}
+                        </option>
+                      ))}
+                    </optgroup>
+                  )
+                })}
+              </select>
+              {activeScene ? (
+                <div className="chatcn-text-12 text-chatcn-fg-subtle">
+                  Active: {activeScene.scene.name} — {activeScene.scene.subtitle}
+                </div>
+              ) : null}
             </div>
 
             <ToggleRow
