@@ -91,16 +91,6 @@ jobs:
           if-no-files-found: error
 
   build-macos:
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - target: aarch64-apple-darwin
-            arch: arm64
-            dmg_arch: aarch64
-          - target: x86_64-apple-darwin
-            arch: x64
-            dmg_arch: x64
     runs-on: macos-latest
     steps:
       - name: Checkout repository
@@ -112,21 +102,20 @@ jobs:
           node-version: 22
           cache: npm
 
-      - name: Setup Rust stable (${{ matrix.target }})
+      - name: Setup Rust stable (Apple Silicon & Intel)
         uses: dtolnay/rust-toolchain@stable
         with:
-          targets: ${{ matrix.target }}
+          targets: aarch64-apple-darwin,x86_64-apple-darwin
 
       - name: Rust cache
         uses: swatinem/rust-cache@v2
         with:
           workspaces: src-tauri
-          key: ${{ matrix.target }}
 
       - name: Install dependencies
         run: npm ci
 
-      - name: Build & sign macOS bundle (${{ matrix.arch }})
+      - name: Build & sign macOS bundles (arm64 + x64)
         shell: bash
         env:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
@@ -161,36 +150,49 @@ jobs:
               export APPLE_TEAM_ID="$APPLE_TEAM_ID_SECRET"
             fi
           else
-            echo "Developer ID secrets not configured; falling back to ad-hoc macOS bundle."
+            echo "Developer ID secrets not configured; falling back to ad-hoc macOS bundles."
           fi
-
-          npx tauri build --target "${{ matrix.target }}" --bundles app,dmg
 
           VER="$(node -p "require('./package.json').version")"
-          BUNDLE_DIR="src-tauri/target/${{ matrix.target }}/release/bundle"
-          DMG_SRC="$(find "$BUNDLE_DIR/dmg" -maxdepth 1 -name '*.dmg' | head -n 1)"
-          TAR_SRC="$(find "$BUNDLE_DIR/macos" -maxdepth 1 -name '*.app.tar.gz' | head -n 1)"
-
-          if [ -z "$DMG_SRC" ] || [ ! -f "$DMG_SRC" ]; then
-            echo "Missing DMG bundle in $BUNDLE_DIR/dmg" >&2
-            exit 1
-          fi
-
           mkdir -p staging
-          cp "$DMG_SRC" "staging/Pixel.Weather.Clock_${VER}_${{ matrix.dmg_arch }}.dmg"
-          cp "$DMG_SRC" "staging/PixelWeatherClock-macOS-${{ matrix.arch }}.dmg"
 
-          if [ -n "$TAR_SRC" ] && [ -f "$TAR_SRC" ]; then
-            cp "$TAR_SRC" "staging/PixelWeatherClock-macOS-${{ matrix.arch }}.app.tar.gz"
-            if [ -f "${TAR_SRC}.sig" ]; then
-              cp "${TAR_SRC}.sig" "staging/PixelWeatherClock-macOS-${{ matrix.arch }}.app.tar.gz.sig"
+          build_arch() {
+            local TARGET="$1"
+            local ARCH="$2"
+            local DMG_ARCH="$3"
+
+            echo "Building macOS bundle for $TARGET ($ARCH)..."
+            npx tauri build --target "$TARGET" --bundles app,dmg
+
+            local BUNDLE_DIR="src-tauri/target/$TARGET/release/bundle"
+            local DMG_SRC
+            local TAR_SRC
+            DMG_SRC="$(find "$BUNDLE_DIR/dmg" -maxdepth 1 -name '*.dmg' | head -n 1)"
+            TAR_SRC="$(find "$BUNDLE_DIR/macos" -maxdepth 1 -name '*.app.tar.gz' | head -n 1)"
+
+            if [ -z "$DMG_SRC" ] || [ ! -f "$DMG_SRC" ]; then
+              echo "Missing DMG bundle in $BUNDLE_DIR/dmg" >&2
+              exit 1
             fi
-          fi
 
-      - name: Upload macOS ${{ matrix.arch }} artifact
+            cp "$DMG_SRC" "staging/Pixel.Weather.Clock_${VER}_${DMG_ARCH}.dmg"
+            cp "$DMG_SRC" "staging/PixelWeatherClock-macOS-${ARCH}.dmg"
+
+            if [ -n "$TAR_SRC" ] && [ -f "$TAR_SRC" ]; then
+              cp "$TAR_SRC" "staging/PixelWeatherClock-macOS-${ARCH}.app.tar.gz"
+              if [ -f "${TAR_SRC}.sig" ]; then
+                cp "${TAR_SRC}.sig" "staging/PixelWeatherClock-macOS-${ARCH}.app.tar.gz.sig"
+              fi
+            fi
+          }
+
+          build_arch "aarch64-apple-darwin" "arm64" "aarch64"
+          build_arch "x86_64-apple-darwin" "x64" "x64"
+
+      - name: Upload macOS artifact
         uses: actions/upload-artifact@v4
         with:
-          name: release-macos-${{ matrix.arch }}
+          name: release-macos
           path: staging/*
           if-no-files-found: error
 
