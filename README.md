@@ -12,25 +12,15 @@ A minimal, local-first, offline-capable real-time clock and animated pixel weath
 
 ---
 
-## Click to Download (Latest Version)
+## Click to Download (Latest Release · `v1.2.0`)
 
 | Platform | Download | What you get |
 | --- | --- | --- |
-| **Windows 10 / 11 Desktop Widget** | **[Download Windows App (.exe)](https://github.com/S2Sofficial/PixelClock/releases/latest/download/PixelWeatherClock-Windows-x64-setup.exe)** | Frameless, transparent desktop widget with System Tray & in-app updates |
-| **macOS Desktop Widget (Apple Silicon M1–M4)** | **[Download macOS Apple Silicon (.dmg)](https://github.com/S2Sofficial/PixelClock/releases/latest/download/PixelWeatherClock-macOS-arm64.dmg)** | Native Apple Silicon frameless widget with Menu Bar icon & in-app updates |
-| **macOS Desktop Widget (Intel)** | **[Download macOS Intel (.dmg)](https://github.com/S2Sofficial/PixelClock/releases/latest/download/PixelWeatherClock-macOS-x64.dmg)** | Native Intel Mac frameless widget with Menu Bar icon & in-app updates |
-| **Chrome / Brave Extension** | **[Download Browser Extension (.zip)](https://github.com/S2Sofficial/PixelClock/releases/latest/download/PixelWeatherClock-Extension-latest.zip)** | Toolbar popup + borderless transparent webpage widget |
+| **Windows 10 / 11 Desktop Widget** | **[Download Windows App (.exe)](https://github.com/S2Sofficial/PixelClock/releases/latest/download/PixelWeatherClock-Windows-x64-setup.exe)** | Frameless, transparent desktop widget with System Tray, Clock Focus, Opacity & 44 pixel scenes |
+| **macOS Desktop Widget (Apple Silicon M1–M4)** | **[Download macOS Apple Silicon (.dmg)](https://github.com/S2Sofficial/PixelClock/releases/latest/download/PixelWeatherClock-macOS-arm64.dmg)** | Native Apple Silicon frameless widget with Menu Bar icon, Clock Focus, Opacity & 44 scenes |
+| **macOS Desktop Widget (Intel)** | **[Download macOS Intel (.dmg)](https://github.com/S2Sofficial/PixelClock/releases/latest/download/PixelWeatherClock-macOS-x64.dmg)** | Native Intel Mac frameless widget with Menu Bar icon, Clock Focus, Opacity & 44 scenes |
+| **Chrome / Brave Extension** | **[Download Browser Extension (.zip)](https://github.com/S2Sofficial/PixelClock/releases/latest/download/PixelWeatherClock-Extension-latest.zip)** | Toolbar popup + borderless transparent webpage widget with all 44 scenes & opacity controls |
 | **All Release Files & Checksums** | **[Browse Releases](https://github.com/S2Sofficial/PixelClock/releases/latest)** · **[SHA256SUMS.txt](https://github.com/S2Sofficial/PixelClock/releases/latest/download/SHA256SUMS.txt)** | Versioned installers, update signatures, and SHA-256 verification hashes |
-
-### Latest Beta (Pre-release · `v1.2.0-beta.2`)
-
-| Platform | Direct Beta Download | What's new |
-| --- | --- | --- |
-| **Windows App (Beta `.exe`)** | **[Download Beta Windows App (.exe)](https://github.com/S2Sofficial/PixelClock/releases/download/v1.2.0-beta.2/PixelWeatherClock-Windows-x64-setup.exe)** | Clock Focus mode, 0–100% opacity slider, 44 pixel scenes (India-first) |
-| **macOS Apple Silicon (Beta `.dmg`)** | **[Download Beta macOS arm64 (.dmg)](https://github.com/S2Sofficial/PixelClock/releases/download/v1.2.0-beta.2/PixelWeatherClock-macOS-arm64.dmg)** | Menu-bar accessory widget, Spaces stacking, Clock Focus & opacity slider |
-| **macOS Intel (Beta `.dmg`)** | **[Download Beta macOS x64 (.dmg)](https://github.com/S2Sofficial/PixelClock/releases/download/v1.2.0-beta.2/PixelWeatherClock-macOS-x64.dmg)** | Full feature parity for Intel Macs (`macOS 11+`) |
-| **Browser Extension (Beta `.zip`)** | **[Download Beta Extension (.zip)](https://github.com/S2Sofficial/PixelClock/releases/download/v1.2.0-beta.2/PixelWeatherClock-Extension-latest.zip)** | Includes Clock Focus mode, opacity slider & all 44 scenes |
-| **Beta Release Page & Checksums** | **[v1.2.0-beta.2 Release](https://github.com/S2Sofficial/PixelClock/releases/tag/v1.2.0-beta.2)** · **[Beta SHA256SUMS.txt](https://github.com/S2Sofficial/PixelClock/releases/download/v1.2.0-beta.2/SHA256SUMS.txt)** | Verify hashes before running any installer |
 
 ---
 
@@ -64,7 +54,7 @@ A minimal, local-first, offline-capable real-time clock and animated pixel weath
 ### 2. macOS Desktop Widget (`.dmg` · macOS 11+)
 
 1. Choose the right installer for your Mac (`Apple menu → About This Mac`):
-   - **Apple Silicon (M1 / M2 / M3 / M4):** Download **[PixelWeatherClock-macOS-arm64.dmg](https://github.com/S2Sofficial/PixelClock/releases/latest/download/PixelWeatherClock-macOS-arm64.dmg)** (or the beta link above).
+   - **Apple Silicon (M1 / M2 / M3 / M4):** Download **[PixelWeatherClock-macOS-arm64.dmg](https://github.com/S2Sofficial/PixelClock/releases/latest/download/PixelWeatherClock-macOS-arm64.dmg)**.
    - **Intel Mac:** Download **[PixelWeatherClock-macOS-x64.dmg](https://github.com/S2Sofficial/PixelClock/releases/latest/download/PixelWeatherClock-macOS-x64.dmg)**.
 2. *(Recommended)* Verify the `.dmg` SHA-256 hash matches **`SHA256SUMS.txt`**:
    ```zsh
@@ -155,9 +145,9 @@ Scene panels live modularly in [`src/lib/scenes/`](src/lib/scenes/index.ts) (`pa
 ### Maintainer Release Checklist
 1. Store the Tauri updater private key (`%USERPROFILE%\.tauri\pixelclock.key`) in **Settings → Secrets and variables → Actions → `TAURI_SIGNING_PRIVATE_KEY`** on `S2Sofficial/PixelClock`.
 2. *(Optional macOS Apple Developer ID signing & notarization)* Add secrets `APPLE_CERTIFICATE` (base64 `.p12`), `APPLE_CERTIFICATE_PASSWORD`, `APPLE_SIGNING_IDENTITY`, and optionally `APPLE_ID`, `APPLE_PASSWORD`, `APPLE_TEAM_ID`. When omitted, CI cleanly falls back to ad-hoc macOS bundles.
-3. Bump `"version"` in [package.json](package.json), [src-tauri/tauri.conf.json](src-tauri/tauri.conf.json), and [src-tauri/Cargo.toml](src-tauri/Cargo.toml) (and Chrome-numeric `"version"` in [extension/manifest.json](extension/manifest.json)), commit, and push a matching tag (tags with `-`, such as `v1.2.0-beta.2`, publish automatically as GitHub Pre-releases):
+3. Bump `"version"` in [package.json](package.json), [src-tauri/tauri.conf.json](src-tauri/tauri.conf.json), and [src-tauri/Cargo.toml](src-tauri/Cargo.toml) (and Chrome-numeric `"version"` in [extension/manifest.json](extension/manifest.json)), commit, and push a matching tag (tags without `-` publish as latest stable release; tags with `-`, such as `v1.2.1-beta.1`, publish automatically as GitHub Pre-releases):
    ```bash
-   git tag v1.2.0-beta.2
+   git tag v1.2.0
    git push origin main --tags
    ```
    The [release workflow](.github/workflows/release.yml) builds Windows x64, macOS Apple Silicon (`aarch64`) & Intel (`x86_64`), and the browser extension in parallel, generates unified `latest.json` + `SHA256SUMS.txt` + build provenance attestations, and publishes the release.

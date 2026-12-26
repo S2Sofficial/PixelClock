@@ -19,11 +19,11 @@ export interface DesktopUpdateHandle {
 }
 
 export async function desktopGetAppVersion(): Promise<string> {
-  if (!isTauriRuntime()) return "1.2.0-beta.2"
+  if (!isTauriRuntime()) return "1.2.0"
   try {
     return await getVersion()
   } catch {
-    return "1.2.0-beta.2"
+    return "1.2.0"
   }
 }
 

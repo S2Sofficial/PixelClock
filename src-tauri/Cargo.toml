@@ -1,6 +1,6 @@
 [package]
 name = "pixel-weather-clock"
-version = "1.2.0-beta.2"
+version = "1.2.0"
 description = "Local-first, offline-capable pixel weather & real-time clock desktop widget."
 authors = ["S2Sofficial"]
 license = "MIT"

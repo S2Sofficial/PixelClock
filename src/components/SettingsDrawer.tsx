@@ -211,7 +211,7 @@ export function SettingsDrawer({
   const [onlineResults, setOnlineResults] = React.useState<OfflineCity[]>([])
   const [searchingOnline, setSearchingOnline] = React.useState(false)
   const [wipeConfirm, setWipeConfirm] = React.useState(false)
-  const [appVersion, setAppVersion] = React.useState("1.1.0")
+  const [appVersion, setAppVersion] = React.useState("1.2.0")
   const [updateState, setUpdateState] = React.useState<
     "idle" | "checking" | "up-to-date" | "available" | "installing" | "error"
   >("idle")
