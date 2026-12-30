@@ -145,7 +145,7 @@ Scene panels live modularly in [`src/lib/scenes/`](src/lib/scenes/index.ts) (`pa
 ### Maintainer Release Checklist
 1. Store the Tauri updater private key (`%USERPROFILE%\.tauri\pixelclock.key`) in **Settings → Secrets and variables → Actions → `TAURI_SIGNING_PRIVATE_KEY`** on `S2Sofficial/PixelClock`.
 2. *(Optional macOS Apple Developer ID signing & notarization)* Add secrets `APPLE_CERTIFICATE` (base64 `.p12`), `APPLE_CERTIFICATE_PASSWORD`, `APPLE_SIGNING_IDENTITY`, and optionally `APPLE_ID`, `APPLE_PASSWORD`, `APPLE_TEAM_ID`. When omitted, CI cleanly falls back to ad-hoc macOS bundles.
-3. Bump `"version"` in [package.json](package.json), [src-tauri/tauri.conf.json](src-tauri/tauri.conf.json), and [src-tauri/Cargo.toml](src-tauri/Cargo.toml) (and Chrome-numeric `"version"` in [extension/manifest.json](extension/manifest.json)), commit, and push a matching tag (tags without `-` publish as latest stable release; tags with `-`, such as `v1.2.1-beta.1`, publish automatically as GitHub Pre-releases):
+3. Bump `"version"` in [package.json](package.json), [src-tauri/tauri.conf.json](src-tauri/tauri.conf.json), and [src-tauri/Cargo.toml](src-tauri/Cargo.toml) (and Chrome-numeric `"version"` in [extension/manifest.json](extension/manifest.json)), run `npm run build:pages` to regenerate [docs/index.html](docs/index.html) with the matching version, commit, and push a matching tag (tags without `-` publish as latest stable release; tags with `-`, such as `v1.2.1-beta.1`, publish automatically as GitHub Pre-releases):
    ```bash
    git tag v1.3.0
    git push origin main --tags

@@ -6,6 +6,9 @@ const root = process.cwd()
 const outDir = path.join(root, "docs")
 fs.mkdirSync(outDir, { recursive: true })
 
+const pkg = JSON.parse(fs.readFileSync(path.join(root, "package.json"), "utf8"))
+const appVersion = String(pkg.version || "1.3.0").trim()
+
 const buildResult = await esbuild.build({
   entryPoints: [path.join(root, "src", "showcase", "runtime.tsx")],
   bundle: true,
@@ -35,6 +38,7 @@ const fontBase64 = fs.readFileSync(fontPath).toString("base64")
 
 const template = fs.readFileSync(path.join(root, "src", "showcase", "template.html"), "utf8")
 const finalHtml = template
+  .replaceAll("__APP_VERSION__", () => appVersion)
   .replace("__FONT_BASE64__", () => fontBase64)
   .replace("/*__RUNTIME_BUNDLE__*/", () => runtimeCode)
 
@@ -42,4 +46,4 @@ const outPath = path.join(outDir, "index.html")
 fs.writeFileSync(outPath, finalHtml, "utf8")
 
 const kb = (Buffer.byteLength(finalHtml, "utf8") / 1024).toFixed(1)
-console.log(`Built self-contained GitHub Pages showcase: docs/index.html (${kb} KB)`)
+console.log(`Built self-contained GitHub Pages showcase: docs/index.html v${appVersion} (${kb} KB)`)
