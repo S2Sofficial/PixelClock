@@ -1,0 +1,1072 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Pixel Weather Clock</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap"
+      rel="stylesheet"
+    />
+    <style>
+      @font-face {
+        font-family: "Hedvig Letters Sans";
+        font-style: normal;
+        font-weight: 400;
+        font-display: swap;
+        src: url("data:font/woff2;base64,__FONT_BASE64__") format("woff2");
+      }
+
+      :root {
+        color-scheme: dark light;
+        --bg: #050507;
+        --cta-bg: #07080b;
+        --surface: #111318;
+        --pill-bg: #0d0f14;
+        --border: rgba(255, 255, 255, 0.1);
+        --border-strong: rgba(255, 255, 255, 0.28);
+        --ink: #f4f5f7;
+        --heading: #ffffff;
+        --muted: #7b818c;
+        --dot-idle: rgba(255, 255, 255, 0.24);
+        --dot-active: #ffffff;
+        --orb-a-opacity: 0.46;
+        --orb-b-opacity: 0.38;
+        --orb-blend: screen;
+      }
+
+      @media (prefers-color-scheme: light) {
+        :root {
+          --bg: #f5f2eb;
+          --cta-bg: #faf8f3;
+          --surface: #ffffff;
+          --pill-bg: rgba(255, 255, 255, 0.72);
+          --border: rgba(20, 20, 22, 0.11);
+          --border-strong: rgba(20, 20, 22, 0.34);
+          --ink: #16171a;
+          --heading: #121316;
+          --muted: #6e6c65;
+          --dot-idle: rgba(20, 20, 22, 0.22);
+          --dot-active: #141518;
+          --orb-a-opacity: 0.34;
+          --orb-b-opacity: 0.28;
+          --orb-blend: normal;
+        }
+      }
+
+      * {
+        box-sizing: border-box;
+      }
+
+      html {
+        scroll-behavior: smooth;
+      }
+
+      html,
+      body {
+        margin: 0;
+        background: var(--bg);
+        color: var(--ink);
+        font-family: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+        -webkit-font-smoothing: antialiased;
+        -moz-osx-font-smoothing: grayscale;
+        overflow-x: clip;
+      }
+
+      /* ---------------- PixelWeather utilities (self-contained, zero external CSS) ---------------- */
+      [data-slot="pixel-weather"] {
+        position: relative;
+        isolation: isolate;
+        display: grid;
+        width: 100%;
+        place-items: center;
+      }
+      [data-slot="pixel-weather-card"] {
+        container-type: inline-size;
+        position: relative;
+        isolation: isolate;
+        aspect-ratio: 276 / 284;
+        width: 100%;
+        max-width: 540px;
+        min-width: 240px;
+        touch-action: pan-y;
+        overflow: hidden;
+        user-select: none;
+        -webkit-user-select: none;
+        cursor: grab;
+      }
+      [data-slot="pixel-weather-card"]:active {
+        cursor: grabbing;
+      }
+      [data-slot="pixel-weather"] .pointer-events-none { pointer-events: none; }
+      [data-slot="pixel-weather"] .max-w-none { max-width: none; }
+      [data-slot="pixel-weather"] .absolute { position: absolute; }
+      [data-slot="pixel-weather"] .flex { display: flex; }
+      [data-slot="pixel-weather"] .flex-col { flex-direction: column; }
+      [data-slot="pixel-weather"] .items-center { align-items: center; }
+      [data-slot="pixel-weather"] .gap-1 { gap: 0.25rem; }
+      [data-slot="pixel-weather"] .truncate {
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+      [data-slot="pixel-weather"] .uppercase { text-transform: uppercase; }
+      [data-slot="pixel-weather"] .whitespace-nowrap { white-space: nowrap; }
+      [data-slot="pixel-weather"] .tabular-nums { font-variant-numeric: tabular-nums; }
+      [data-slot="pixel-weather"] .opacity-85 { opacity: 0.85; }
+      [data-slot="pixel-weather"] .opacity-90 { opacity: 0.9; }
+      [data-slot="pixel-weather"] .inset-0 { inset: 0; }
+      [data-slot="pixel-weather"] .inset-x-0 { left: 0; right: 0; }
+      [data-slot="pixel-weather"] .bottom-0 { bottom: 0; }
+      [data-slot="pixel-weather"] .left-0 { left: 0; }
+      [data-slot="pixel-weather"] .h-\[24\%\] { height: 24%; }
+      [data-slot="pixel-weather"] .-ml-\[10cqw\] { margin-left: -10cqw; }
+      [data-slot="pixel-weather"] .w-\[20cqw\] { width: 20cqw; }
+      [data-slot="pixel-weather"] .text-center { text-align: center; }
+      [data-slot="pixel-weather"] .will-change-transform { will-change: transform; }
+      [data-slot="pixel-weather"] .outline-none { outline: 2px solid transparent; outline-offset: 2px; }
+      [data-slot="pixel-weather"] .touch-none { touch-action: none; }
+      [data-slot="pixel-weather"] .rounded-\[inherit\] { border-radius: inherit; }
+      [data-slot="pixel-weather"] .-translate-x-1\/2 { transform: translateX(-50%); }
+      [data-slot="pixel-weather"] .text-\[var\(--pixel-ink-2\)\] { color: var(--pixel-ink-2); }
+      [data-slot="pixel-weather"] .tracking-\[-0\.01em\] { letter-spacing: -0.01em; }
+      [data-slot="pixel-weather"] .tracking-\[-0\.012em\] { letter-spacing: -0.012em; }
+
+      /* ---------------- Page Layout & Responsive Split Hero ---------------- */
+      .page {
+        width: 100%;
+        padding: 0 clamp(18px, 4vw, 40px);
+        overflow-x: clip;
+      }
+
+      .hero {
+        position: relative;
+        width: min(1060px, 100%);
+        margin: 0 auto;
+        min-height: 100svh;
+        padding: clamp(32px, 6vh, 64px) 0;
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) auto;
+        align-items: center;
+        justify-content: space-between;
+        gap: clamp(32px, 6vw, 72px);
+      }
+
+      .hero-copy {
+        position: relative;
+        z-index: 2;
+        display: grid;
+        justify-items: start;
+        gap: 16px;
+        max-width: 470px;
+      }
+
+      .hero-title {
+        margin: 0;
+        font-size: clamp(34px, 5vw, 56px);
+        font-weight: 700;
+        letter-spacing: -0.035em;
+        line-height: 1.04;
+        color: var(--heading);
+      }
+
+      .hero-sub {
+        margin: 0;
+        font-size: clamp(14px, 1.5vw, 16px);
+        font-weight: 400;
+        line-height: 1.45;
+        color: var(--muted);
+      }
+
+      .hero-pills {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 8px;
+        margin-top: 4px;
+      }
+
+      .hero-pill {
+        --btn-fill: #1b4d55;
+        --btn-edge: #f3c16d;
+        --btn-ink: #fff7e6;
+        --btn-dither: rgba(243, 193, 109, 0.24);
+
+        position: relative;
+        overflow: hidden;
+        display: inline-flex;
+        align-items: center;
+        gap: 7px;
+        padding: 8px 13px;
+        border-radius: 9px;
+        background-color: var(--pill-bg);
+        border: 1px solid var(--border);
+        color: var(--ink);
+        font-size: 13px;
+        font-weight: 500;
+        text-decoration: none;
+        box-shadow: 0 0 0 0 transparent;
+        transition:
+          background-color 180ms ease,
+          border-color 180ms ease,
+          color 180ms ease,
+          transform 180ms cubic-bezier(0.22, 1, 0.36, 1),
+          box-shadow 180ms steps(2);
+      }
+      .hero-pill::before {
+        content: "";
+        position: absolute;
+        inset: 0;
+        background-image: conic-gradient(
+          var(--btn-dither) 90deg,
+          transparent 90deg 180deg,
+          var(--btn-dither) 180deg 270deg,
+          transparent 270deg
+        );
+        background-size: 6px 6px;
+        mask-image: linear-gradient(180deg, transparent 22%, #000 100%);
+        -webkit-mask-image: linear-gradient(180deg, transparent 22%, #000 100%);
+        opacity: 0;
+        transition: opacity 180ms ease;
+        pointer-events: none;
+      }
+      .hero-pill[data-target="windows"] {
+        --btn-fill: #1b4d55;
+        --btn-edge: #f3c16d;
+        --btn-ink: #fff7e6;
+        --btn-dither: rgba(243, 193, 109, 0.24);
+      }
+      .hero-pill[data-target="mac-arm,mac-intel"] {
+        --btn-fill: #472838;
+        --btn-edge: #f29d7e;
+        --btn-ink: #fff3ef;
+        --btn-dither: rgba(242, 157, 126, 0.24);
+      }
+      .hero-pill[data-target="extension"] {
+        --btn-fill: #1a4236;
+        --btn-edge: #78d8a8;
+        --btn-ink: #edfff5;
+        --btn-dither: rgba(120, 216, 168, 0.24);
+      }
+      .hero-pill svg,
+      .hero-pill span {
+        position: relative;
+        z-index: 1;
+      }
+      .hero-pill svg {
+        color: var(--muted);
+        transition: color 180ms ease;
+      }
+      .hero-pill:hover,
+      .hero-pill:focus-visible {
+        outline: none;
+        background-color: var(--btn-fill);
+        border-color: var(--btn-edge);
+        color: var(--btn-ink);
+        transform: translate(-1px, -2px);
+        box-shadow: 3px 3px 0 var(--btn-edge);
+      }
+      .hero-pill:hover::before,
+      .hero-pill:focus-visible::before {
+        opacity: 1;
+      }
+      .hero-pill:hover svg,
+      .hero-pill:focus-visible svg {
+        color: var(--btn-edge);
+      }
+      .hero-pill:active {
+        transform: translate(0, 0);
+        box-shadow: 1px 1px 0 var(--btn-edge);
+      }
+
+      .hero-github {
+        font-size: 13px;
+        font-weight: 500;
+        color: var(--muted);
+        text-decoration: none;
+        margin-top: 2px;
+        transition: color 160ms ease;
+      }
+      .hero-github:hover {
+        color: var(--ink);
+      }
+
+      /* ---------------- Hero Visual + Circling Ambient Gradient ---------------- */
+      .hero-visual {
+        position: relative;
+        display: grid;
+        justify-items: center;
+        gap: 18px;
+      }
+
+      .hero-glow {
+        position: absolute;
+        left: 50%;
+        top: 48%;
+        width: clamp(460px, 56vw, 760px);
+        aspect-ratio: 1;
+        transform: translate(-50%, -50%);
+        pointer-events: none;
+        z-index: 0;
+      }
+
+      .ambient-orbit,
+      .ambient-orbit-rev {
+        position: absolute;
+        inset: 0;
+        pointer-events: none;
+        will-change: transform;
+      }
+      .ambient-orbit {
+        animation: orbitCW 18s linear infinite;
+      }
+      .ambient-orbit-rev {
+        animation: orbitCCW 26s linear infinite;
+      }
+      .ambient-orb {
+        position: absolute;
+        border-radius: 50%;
+        filter: blur(105px);
+        mix-blend-mode: var(--orb-blend);
+        transition: background-color 1.4s cubic-bezier(0.22, 1, 0.36, 1);
+      }
+      .orb-a {
+        width: 54%;
+        height: 54%;
+        left: 2%;
+        top: 8%;
+        background-color: #1d6b75;
+        opacity: var(--orb-a-opacity);
+      }
+      .orb-b {
+        width: 50%;
+        height: 50%;
+        right: 4%;
+        bottom: 6%;
+        background-color: #cc832e;
+        opacity: var(--orb-b-opacity);
+      }
+
+      @keyframes orbitCW {
+        from { transform: rotate(0deg); }
+        to { transform: rotate(360deg); }
+      }
+      @keyframes orbitCCW {
+        from { transform: rotate(0deg); }
+        to { transform: rotate(-360deg); }
+      }
+
+      .widget-frame {
+        position: relative;
+        z-index: 2;
+        width: min(444px, 84vw);
+        overflow: visible;
+      }
+
+      .stage-dots {
+        position: relative;
+        z-index: 2;
+        display: inline-flex;
+        align-items: center;
+        gap: 7px;
+      }
+      .stage-dot {
+        appearance: none;
+        border: 0;
+        padding: 0;
+        height: 5px;
+        width: 5px;
+        border-radius: 999px;
+        background: var(--dot-idle);
+        cursor: pointer;
+        transition: width 260ms cubic-bezier(0.22, 1, 0.36, 1), background-color 200ms ease;
+      }
+      .stage-dot:hover {
+        opacity: 0.85;
+      }
+      .stage-dot[data-active="true"] {
+        width: 22px;
+        background: var(--dot-active);
+      }
+
+      /* ---------------- Scroll-Reveal Download Card (Bottom Preserved) ---------------- */
+      .cta-section {
+        padding: clamp(24px, 5svh, 52px) 0 clamp(60px, 10svh, 104px);
+        display: grid;
+        place-items: center;
+      }
+
+      .cta-card {
+        width: min(1060px, 100%);
+        padding: clamp(40px, 7vh, 72px) 24px;
+        border-radius: 22px;
+        background: var(--cta-bg);
+        border: 1px solid var(--border);
+        display: grid;
+        justify-items: center;
+        gap: 30px;
+        opacity: 0;
+        transform: translateY(22px);
+        transition:
+          opacity 600ms cubic-bezier(0.22, 1, 0.36, 1),
+          transform 600ms cubic-bezier(0.22, 1, 0.36, 1);
+      }
+      .cta-card[data-visible="true"] {
+        opacity: 1;
+        transform: translateY(0);
+      }
+
+      .cta-statement {
+        margin: 0;
+        max-width: 620px;
+        text-align: center;
+        font-size: clamp(22px, 3vw, 32px);
+        font-weight: 700;
+        letter-spacing: -0.03em;
+        line-height: 1.22;
+        color: var(--heading);
+      }
+      .cta-statement span {
+        color: var(--muted);
+      }
+
+      .cta-grid {
+        width: 100%;
+        max-width: 740px;
+        display: grid;
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+        gap: 12px;
+      }
+
+      .cta-btn {
+        --btn-fill: #1b4d55;
+        --btn-edge: #f3c16d;
+        --btn-ink: #fff7e6;
+        --btn-sub: #f6cf87;
+        --btn-dither: rgba(243, 193, 109, 0.22);
+
+        position: relative;
+        overflow: hidden;
+        display: flex;
+        flex-direction: column;
+        align-items: flex-start;
+        gap: 12px;
+        padding: 15px 16px;
+        border-radius: 11px;
+        background-color: var(--surface);
+        border: 1px solid var(--border);
+        color: var(--ink);
+        text-decoration: none;
+        box-shadow: 0 0 0 0 transparent;
+        transition:
+          transform 200ms cubic-bezier(0.22, 1, 0.36, 1),
+          background-color 200ms ease,
+          border-color 200ms ease,
+          color 200ms ease,
+          box-shadow 180ms steps(2);
+      }
+
+      .cta-btn::before {
+        content: "";
+        position: absolute;
+        inset: 0;
+        background-image: conic-gradient(
+          var(--btn-dither) 90deg,
+          transparent 90deg 180deg,
+          var(--btn-dither) 180deg 270deg,
+          transparent 270deg
+        );
+        background-size: 6px 6px;
+        mask-image: linear-gradient(180deg, transparent 22%, #000 100%);
+        -webkit-mask-image: linear-gradient(180deg, transparent 22%, #000 100%);
+        opacity: 0;
+        transition: opacity 200ms ease;
+        pointer-events: none;
+      }
+
+      .cta-btn::after {
+        content: "";
+        position: absolute;
+        top: 8px;
+        right: 8px;
+        width: 5px;
+        height: 5px;
+        background: var(--btn-edge);
+        opacity: 0;
+        box-shadow: -5px 0 0 transparent, 0 5px 0 transparent;
+        transition: opacity 180ms steps(2), box-shadow 180ms steps(2);
+        pointer-events: none;
+      }
+
+      .cta-btn[data-os="windows"] {
+        --btn-fill: #1b4d55;
+        --btn-edge: #f3c16d;
+        --btn-ink: #fff7e6;
+        --btn-sub: #f6cf87;
+        --btn-dither: rgba(243, 193, 109, 0.22);
+      }
+      .cta-btn[data-os="mac-arm"] {
+        --btn-fill: #472838;
+        --btn-edge: #f29d7e;
+        --btn-ink: #fff3ef;
+        --btn-sub: #f6b59d;
+        --btn-dither: rgba(242, 157, 126, 0.22);
+      }
+      .cta-btn[data-os="mac-intel"] {
+        --btn-fill: #183754;
+        --btn-edge: #7fc7eb;
+        --btn-ink: #edf8ff;
+        --btn-sub: #a3d8f4;
+        --btn-dither: rgba(127, 199, 235, 0.22);
+      }
+      .cta-btn[data-os="extension"] {
+        --btn-fill: #1a4236;
+        --btn-edge: #78d8a8;
+        --btn-ink: #edfff5;
+        --btn-sub: #9ee5c1;
+        --btn-dither: rgba(120, 216, 168, 0.22);
+      }
+      @media (prefers-color-scheme: light) {
+        .hero-pill[data-target="windows"],
+        .cta-btn[data-os="windows"] {
+          --btn-edge: #cf8a25;
+        }
+        .hero-pill[data-target="mac-arm,mac-intel"],
+        .cta-btn[data-os="mac-arm"] {
+          --btn-edge: #c96649;
+        }
+        .cta-btn[data-os="mac-intel"] {
+          --btn-edge: #2f89bf;
+        }
+        .hero-pill[data-target="extension"],
+        .cta-btn[data-os="extension"] {
+          --btn-edge: #288d61;
+        }
+      }
+
+      .cta-btn[data-match="true"] {
+        border-color: var(--border-strong);
+      }
+
+      .cta-btn:hover,
+      .cta-btn:focus-visible,
+      .cta-btn[data-flash="true"] {
+        outline: none;
+        background-color: var(--btn-fill);
+        border-color: var(--btn-edge);
+        color: var(--btn-ink);
+        transform: translate(-2px, -3px);
+        box-shadow: 4px 4px 0 var(--btn-edge);
+      }
+      .cta-btn:hover::before,
+      .cta-btn:focus-visible::before,
+      .cta-btn[data-flash="true"]::before {
+        opacity: 1;
+      }
+      .cta-btn:hover::after,
+      .cta-btn:focus-visible::after,
+      .cta-btn[data-flash="true"]::after {
+        opacity: 1;
+        box-shadow: -5px 0 0 var(--btn-edge), 0 5px 0 var(--btn-edge);
+      }
+      .cta-btn:active {
+        transform: translate(0, 0);
+        box-shadow: 2px 2px 0 var(--btn-edge);
+      }
+
+      .cta-icon {
+        position: relative;
+        z-index: 1;
+        color: var(--muted);
+        display: inline-flex;
+        transition: color 180ms ease;
+      }
+      .cta-btn:hover .cta-icon,
+      .cta-btn:focus-visible .cta-icon,
+      .cta-btn[data-flash="true"] .cta-icon {
+        color: var(--btn-edge);
+      }
+      .cta-btn[data-match="true"]:not(:hover):not(:focus-visible):not([data-flash="true"]) .cta-icon {
+        color: var(--ink);
+      }
+
+      .cta-copy {
+        position: relative;
+        z-index: 1;
+      }
+      .cta-name {
+        font-size: 14px;
+        font-weight: 600;
+        line-height: 1.25;
+        letter-spacing: -0.01em;
+      }
+      .cta-ext {
+        font-size: 12px;
+        font-weight: 400;
+        line-height: 1;
+        color: var(--muted);
+        margin-top: 4px;
+        transition: color 180ms ease;
+      }
+      .cta-btn:hover .cta-ext,
+      .cta-btn:focus-visible .cta-ext,
+      .cta-btn[data-flash="true"] .cta-ext {
+        color: var(--btn-sub);
+      }
+
+      .star-pill {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        padding: 10px 18px;
+        border-radius: 999px;
+        background: var(--surface);
+        border: 1px solid var(--border);
+        color: var(--ink);
+        font-size: 13px;
+        font-weight: 500;
+        text-decoration: none;
+        transition:
+          background-color 180ms ease,
+          border-color 180ms ease,
+          color 180ms ease,
+          transform 180ms cubic-bezier(0.22, 1, 0.36, 1),
+          box-shadow 180ms steps(2);
+      }
+      .star-pill:hover,
+      .star-pill:focus-visible {
+        outline: none;
+        background: #2c2411;
+        border-color: #f3c16d;
+        color: #fff6de;
+        transform: translate(-1px, -2px);
+        box-shadow: 3px 3px 0 #f3c16d;
+      }
+      .star-pill svg {
+        color: #e6a93b;
+      }
+
+      /* ---------------- Minimal Footer ---------------- */
+      .site-footer {
+        width: min(1060px, 100%);
+        margin: 0 auto;
+        padding: 26px 4px 44px;
+        border-top: 1px solid var(--border);
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: 16px;
+        font-size: 13px;
+        color: var(--muted);
+      }
+
+      .footer-brand {
+        display: inline-flex;
+        align-items: center;
+        gap: 9px;
+        color: var(--ink);
+        font-weight: 600;
+        letter-spacing: -0.015em;
+      }
+      .footer-mark {
+        width: 20px;
+        height: 20px;
+        border-radius: 5px;
+        display: grid;
+        place-items: center;
+        background: #173f47;
+        border: 1px solid rgba(255, 255, 255, 0.14);
+      }
+
+      .footer-nav {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 20px;
+      }
+      .footer-nav a {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        color: var(--muted);
+        text-decoration: none;
+        transition: color 160ms ease;
+      }
+      .footer-nav a:hover {
+        color: var(--ink);
+      }
+
+      /* ---------------- Responsive Tablet & Phone Layout ---------------- */
+      @media (max-width: 900px) {
+        .hero {
+          grid-template-columns: 1fr;
+          justify-items: center;
+          align-content: center;
+          text-align: center;
+          gap: 26px;
+          padding: 40px 0 36px;
+        }
+        .hero-copy {
+          display: contents;
+        }
+        .hero-title {
+          order: 1;
+          font-size: clamp(28px, 6vw, 40px);
+        }
+        .hero-title br {
+          display: none;
+        }
+        .hero-sub {
+          display: none;
+        }
+        .hero-visual {
+          order: 2;
+        }
+        .widget-frame {
+          width: min(390px, 84vw);
+        }
+        .hero-pills {
+          order: 3;
+          justify-content: center;
+          margin-top: 2px;
+        }
+        .hero-github {
+          order: 4;
+        }
+      }
+
+      @media (max-width: 680px) {
+        .widget-frame {
+          width: min(340px, 86vw);
+        }
+        .hero-pill {
+          padding: 7px 11px;
+          font-size: 12.5px;
+        }
+        .cta-grid {
+          grid-template-columns: repeat(2, minmax(0, 1fr));
+        }
+        .site-footer {
+          flex-direction: column;
+          align-items: flex-start;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <main class="page">
+      <section class="hero" id="hero">
+        <div class="hero-copy">
+          <h1 class="hero-title">
+            Time. Weather.<br />
+            Nothing else.
+          </h1>
+          <p class="hero-sub">Offline pixel widget &amp; extension.</p>
+
+          <div class="hero-pills">
+            <a class="hero-pill" href="#download" data-target="windows">
+              <svg width="13" height="13" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
+                <path d="M1 2.2 7.4 1.3v6.2H1V2.2zm7.4-1L15 .3v7.2H8.4V1.2zM1 8.5h6.4v6.2L1 13.8V8.5zm7.4 0H15v7.2l-6.6-.9V8.5z" />
+              </svg>
+              <span>Windows</span>
+            </a>
+            <a class="hero-pill" href="#download" data-target="mac-arm,mac-intel">
+              <svg width="13" height="13" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
+                <path d="M11.6 8.3c0-1.6 1.3-2.4 1.4-2.5-.8-1.1-2-1.3-2.4-1.3-1-.1-2 .6-2.5.6-.5 0-1.3-.6-2.1-.6-1.1 0-2.1.6-2.6 1.6-1.1 2-.3 4.9.8 6.5.5.8 1.2 1.7 2 1.6.8 0 1.1-.5 2.1-.5s1.2.5 2.1.5c.9 0 1.4-.8 1.9-1.6.6-.9.9-1.7.9-1.8 0-.1-1.6-.6-1.6-2.5zM9.9 3.4c.4-.5.7-1.2.6-2-.6 0-1.4.4-1.8 1-.4.4-.7 1.2-.6 1.9.7.1 1.4-.3 1.8-.9z" />
+              </svg>
+              <span>macOS</span>
+            </a>
+            <a class="hero-pill" href="#download" data-target="extension">
+              <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true">
+                <circle cx="8" cy="8" r="5.8" />
+                <circle cx="8" cy="8" r="2.2" />
+                <path d="M8 5.8h5.3M6 9.1 3.4 4.7M10 9.1l-2.6 4.4" />
+              </svg>
+              <span>Extension</span>
+            </a>
+          </div>
+
+          <a class="hero-github" href="https://github.com/S2Sofficial/PixelClock" target="_blank" rel="noreferrer">
+            GitHub
+          </a>
+        </div>
+
+        <div class="hero-visual">
+          <div class="hero-glow" aria-hidden="true">
+            <div class="ambient-orbit">
+              <div class="ambient-orb orb-a" id="orb-a"></div>
+            </div>
+            <div class="ambient-orbit-rev">
+              <div class="ambient-orb orb-b" id="orb-b"></div>
+            </div>
+          </div>
+
+          <div class="widget-frame" id="widget-frame">
+            <div id="widget-mount"></div>
+          </div>
+
+          <div class="stage-dots" id="stage-dots" aria-label="Weather preview states"></div>
+        </div>
+      </section>
+
+      <section class="cta-section" id="download" aria-label="Downloads">
+        <div class="cta-card" id="cta-card">
+          <h2 class="cta-statement">
+            A simple pixel weather widget <span>that stays clean, offline, and out of your way.</span>
+          </h2>
+
+          <div class="cta-grid">
+            <a
+              class="cta-btn"
+              data-os="windows"
+              href="https://github.com/S2Sofficial/PixelClock/releases/latest/download/PixelWeatherClock-Windows-x64-setup.exe"
+            >
+              <span class="cta-icon" aria-hidden="true">
+                <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor">
+                  <path d="M1 2.2 7.4 1.3v6.2H1V2.2zm7.4-1L15 .3v7.2H8.4V1.2zM1 8.5h6.4v6.2L1 13.8V8.5zm7.4 0H15v7.2l-6.6-.9V8.5z" />
+                </svg>
+              </span>
+              <div class="cta-copy">
+                <div class="cta-name">Windows</div>
+                <div class="cta-ext">.exe</div>
+              </div>
+            </a>
+
+            <a
+              class="cta-btn"
+              data-os="mac-arm"
+              href="https://github.com/S2Sofficial/PixelClock/releases/latest/download/PixelWeatherClock-macOS-arm64.dmg"
+            >
+              <span class="cta-icon" aria-hidden="true">
+                <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor">
+                  <path d="M11.6 8.3c0-1.6 1.3-2.4 1.4-2.5-.8-1.1-2-1.3-2.4-1.3-1-.1-2 .6-2.5.6-.5 0-1.3-.6-2.1-.6-1.1 0-2.1.6-2.6 1.6-1.1 2-.3 4.9.8 6.5.5.8 1.2 1.7 2 1.6.8 0 1.1-.5 2.1-.5s1.2.5 2.1.5c.9 0 1.4-.8 1.9-1.6.6-.9.9-1.7.9-1.8 0-.1-1.6-.6-1.6-2.5zM9.9 3.4c.4-.5.7-1.2.6-2-.6 0-1.4.4-1.8 1-.4.4-.7 1.2-.6 1.9.7.1 1.4-.3 1.8-.9z" />
+                </svg>
+              </span>
+              <div class="cta-copy">
+                <div class="cta-name">macOS</div>
+                <div class="cta-ext">Apple Silicon</div>
+              </div>
+            </a>
+
+            <a
+              class="cta-btn"
+              data-os="mac-intel"
+              href="https://github.com/S2Sofficial/PixelClock/releases/latest/download/PixelWeatherClock-macOS-x64.dmg"
+            >
+              <span class="cta-icon" aria-hidden="true">
+                <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor">
+                  <path d="M11.6 8.3c0-1.6 1.3-2.4 1.4-2.5-.8-1.1-2-1.3-2.4-1.3-1-.1-2 .6-2.5.6-.5 0-1.3-.6-2.1-.6-1.1 0-2.1.6-2.6 1.6-1.1 2-.3 4.9.8 6.5.5.8 1.2 1.7 2 1.6.8 0 1.1-.5 2.1-.5s1.2.5 2.1.5c.9 0 1.4-.8 1.9-1.6.6-.9.9-1.7.9-1.8 0-.1-1.6-.6-1.6-2.5zM9.9 3.4c.4-.5.7-1.2.6-2-.6 0-1.4.4-1.8 1-.4.4-.7 1.2-.6 1.9.7.1 1.4-.3 1.8-.9z" />
+                </svg>
+              </span>
+              <div class="cta-copy">
+                <div class="cta-name">macOS</div>
+                <div class="cta-ext">Intel</div>
+              </div>
+            </a>
+
+            <a
+              class="cta-btn"
+              data-os="extension"
+              href="https://github.com/S2Sofficial/PixelClock/releases/latest/download/PixelWeatherClock-Extension-latest.zip"
+            >
+              <span class="cta-icon" aria-hidden="true">
+                <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.35">
+                  <circle cx="8" cy="8" r="5.8" />
+                  <circle cx="8" cy="8" r="2.2" />
+                  <path d="M8 5.8h5.3M6 9.1 3.4 4.7M10 9.1l-2.6 4.4" />
+                </svg>
+              </span>
+              <div class="cta-copy">
+                <div class="cta-name">Chrome / Brave</div>
+                <div class="cta-ext">.zip</div>
+              </div>
+            </a>
+          </div>
+
+          <a
+            class="star-pill"
+            href="https://github.com/S2Sofficial/PixelClock"
+            target="_blank"
+            rel="noreferrer"
+          >
+            <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round" aria-hidden="true">
+              <path d="m8 1.8 1.9 3.9 4.3.6-3.1 3 .7 4.3L8 11.6l-3.8 2 .7-4.3-3.1-3 4.3-.6L8 1.8z" />
+            </svg>
+            <span id="star-pill-label">Star on GitHub</span>
+          </a>
+        </div>
+      </section>
+
+      <footer class="site-footer">
+        <div class="footer-brand">
+          <span class="footer-mark" aria-hidden="true">
+            <svg width="12" height="12" viewBox="0 0 16 16" fill="none">
+              <circle cx="10.5" cy="5.5" r="3" fill="#FFF3D1" />
+              <path d="M1 12.5C4 10.5 7 10.5 9.5 12C11.5 13 13.5 12.5 15 11.5V15H1V12.5Z" fill="#0A1B26" />
+            </svg>
+          </span>
+          <span>Pixel Weather Clock</span>
+        </div>
+
+        <nav class="footer-nav" aria-label="Footer">
+          <a href="https://github.com/S2Sofficial/PixelClock" target="_blank" rel="noreferrer">
+            <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round" aria-hidden="true">
+              <path d="m8 1.8 1.9 3.9 4.3.6-3.1 3 .7 4.3L8 11.6l-3.8 2 .7-4.3-3.1-3 4.3-.6L8 1.8z" />
+            </svg>
+            <span id="footer-star-label">Star this repo</span>
+          </a>
+          <a href="https://github.com/S2Sofficial/PixelClock/releases/latest" target="_blank" rel="noreferrer">Releases</a>
+          <a href="https://github.com/S2Sofficial/PixelClock" target="_blank" rel="noreferrer">GitHub</a>
+          <a href="https://github.com/S2Sofficial/PixelClock/blob/main/LICENSE" target="_blank" rel="noreferrer">MIT License</a>
+        </nav>
+      </footer>
+    </main>
+
+    <script>/*__RUNTIME_BUNDLE__*/</script>
+    <script>
+      ;(() => {
+        const api = window.PixelWeatherShowcase
+        if (!api) return
+
+        const mountEl = document.getElementById("widget-mount")
+        const orbA = document.getElementById("orb-a")
+        const orbB = document.getElementById("orb-b")
+        const dotsEl = document.getElementById("stage-dots")
+        const ctaCard = document.getElementById("cta-card")
+
+        const ua = navigator.userAgent.toLowerCase()
+        const matchOs = ua.includes("win") ? "windows" : ua.includes("mac") ? "mac-arm" : "extension"
+        const matchBtn = document.querySelector(`.cta-btn[data-os="${matchOs}"]`)
+        if (matchBtn) matchBtn.dataset.match = "true"
+
+        // Highlight targeted download cards when clicking hero platform pills
+        for (const pill of document.querySelectorAll(".hero-pill[data-target]")) {
+          pill.addEventListener("click", () => {
+            ctaCard.dataset.visible = "true"
+            const targets = pill.dataset.target.split(",")
+            for (const btn of document.querySelectorAll(".cta-btn")) btn.dataset.flash = "false"
+            setTimeout(() => {
+              for (const t of targets) {
+                const el = document.querySelector(`.cta-btn[data-os="${t}"]`)
+                if (el) el.dataset.flash = "true"
+              }
+              setTimeout(() => {
+                for (const btn of document.querySelectorAll(".cta-btn")) btn.dataset.flash = "false"
+              }, 1100)
+            }, 320)
+          })
+        }
+
+        const STATES = [
+          { location: "Rishikesh", sceneId: "rishikesh-rafting", tempC: 23, condition: "partly-cloudy", intensity: 0.4, hour: 17, focusMode: "clock", c1: "#1d6b75", c2: "#cc832e" },
+          { location: "New Delhi", sceneId: "delhi-red-fort-qutub", tempC: 28, condition: "clear", intensity: 0.35, hour: 11, focusMode: "weather", c1: "#2466a8", c2: "#cf8f3a" },
+          { location: "Agra", sceneId: "agra-taj-mahal", tempC: -18, condition: "snow", intensity: 0.85, hour: 14, focusMode: "weather", c1: "#245d9c", c2: "#4da3cc" },
+          { location: "Mumbai", sceneId: "mumbai-marine-sealink", tempC: 26, condition: "storm", intensity: 0.95, hour: 18, focusMode: "weather", c1: "#2d3b87", c2: "#1f6a8f" },
+          { location: "Jaipur", sceneId: "jaipur-hawa-mahal", tempC: 43, condition: "clear", intensity: 0.45, hour: 15, focusMode: "weather", c1: "#a63a24", c2: "#cc7129" },
+          { location: "Nainital", sceneId: "nainital-lake", tempC: 14, condition: "fog", intensity: 0.8, hour: 7, focusMode: "weather", c1: "#2f5766", c2: "#3c5070" },
+          { location: "Offline", sceneId: "aesthetic-lake-cottage", tempC: 19, condition: "partly-cloudy", intensity: 0.35, hour: 21, focusMode: "weather", c1: "#1b5863", c2: "#b8792c" },
+        ]
+
+        let idx = 0
+        let manualUntil = 0
+
+        function clockFor(hourFloat) {
+          return api.formatClockForHour(hourFloat, 12, false)
+        }
+
+        const dotBtns = STATES.map((st, i) => {
+          const btn = document.createElement("button")
+          btn.type = "button"
+          btn.className = "stage-dot"
+          btn.setAttribute("aria-label", st.location)
+          btn.dataset.active = String(i === 0)
+          btn.addEventListener("click", () => {
+            idx = i
+            manualUntil = Date.now() + 9000
+            applyState(STATES[i])
+          })
+          dotsEl.appendChild(btn)
+          return btn
+        })
+
+        const widget = api.mount(mountEl, {
+          ...STATES[0],
+          unit: "C",
+          clock: 12,
+          opacity: 1,
+          paused: false,
+          clockHours: clockFor(STATES[0].hour).hhmm,
+          clockMeridiem: clockFor(STATES[0].hour).meridiem,
+          clockSeconds: "",
+          onUserHourChange: (h) => {
+            manualUntil = Date.now() + 8000
+            const clk = clockFor(h)
+            widget.update({
+              hour: h,
+              clockHours: clk.hhmm,
+              clockMeridiem: clk.meridiem,
+            })
+          },
+        })
+
+        function applyState(next) {
+          const clk = clockFor(next.hour)
+          orbA.style.backgroundColor = next.c1
+          orbB.style.backgroundColor = next.c2
+          dotBtns.forEach((b, i) => {
+            b.dataset.active = String(i === idx)
+          })
+          widget.update({
+            location: next.location,
+            sceneId: next.sceneId,
+            tempC: next.tempC,
+            condition: next.condition,
+            intensity: next.intensity,
+            hour: next.hour,
+            focusMode: next.focusMode,
+            clockHours: clk.hhmm,
+            clockMeridiem: clk.meridiem,
+          })
+        }
+
+        setInterval(() => {
+          if (Date.now() < manualUntil) return
+          idx = (idx + 1) % STATES.length
+          applyState(STATES[idx])
+        }, 3800)
+
+        fetch("https://api.github.com/repos/S2Sofficial/PixelClock")
+          .then((r) => (r.ok ? r.json() : null))
+          .then((repo) => {
+            const stars = repo && typeof repo.stargazers_count === "number" ? repo.stargazers_count : null
+            if (stars !== null) {
+              const formatted = stars.toLocaleString()
+              document.getElementById("footer-star-label").textContent = `Star this repo (${formatted})`
+            }
+          })
+          .catch(() => {})
+
+        const io = new IntersectionObserver(
+          (entries) => {
+            for (const entry of entries) {
+              if (entry.isIntersecting) ctaCard.dataset.visible = "true"
+            }
+          },
+          { threshold: 0.14 },
+        )
+        io.observe(ctaCard)
+
+        window.addEventListener(
+          "scroll",
+          () => {
+            if (window.scrollY > 90) ctaCard.dataset.visible = "true"
+          },
+          { passive: true },
+        )
+      })()
+    </script>
+  </body>
+</html>
